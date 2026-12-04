@@ -28,8 +28,8 @@ END_EPOCH=$(date -j -f '%H:%M:%S' "${END_HM}:00" +%s)
 
 ffmpeg -nostdin -hide_banner -loglevel error \
     -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 10 \
-    -i "$URL" -map '0:v:0?' -map '0:a?' -c copy \
     -seg_format_options merge_pmt_versions=1 \
+    -i "$URL" -map '0:v:0?' -map '0:a?' -c copy \
     -f segment -segment_time "$SEG_SEC" -reset_timestamps 1 -strftime 1 \
     "$OUT/ctl_%H%M%S.ts" &
 FF=$!
