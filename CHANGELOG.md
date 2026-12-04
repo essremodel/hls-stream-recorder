@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Denver local channels under "Colorado Local": `denver7` (Denver7 / KMGH ABC 7, 1280x720), `denver7-wx` (Denver7 Weather), `denver7-brk` (Denver7 Breaking) and `kusa9` (9NEWS / KUSA, up to 1080p, found in the `9news.com/watch` page source). The Uplynk-hosted Denver7 feeds need a stream probe longer than the old 5 s default (now 20 s; see Changed).
+- `Hock` and `Earth Saving` keywords in `keywords.txt`.
 - `--start TIME` / `--end TIME` flags for fully non-interactive one-shot captures. They imply mode 3, accept 24h (`22:00`) or 12h (`10:00pm`) times, treat an end earlier than the start as the next day, and roll a window that is already over today to tomorrow.
 - `--probe-timeout SEC` flag and `HLS_PROBE_TIMEOUT` env var to override the startup stream-probe timeout.
 - `fox31` channel entry for FOX 31 Denver (KDVR) via a third-party iptv-org rebroadcast, with a quoted `ua=` note supplying the browser User-Agent the endpoint requires, plus a README "Station Notes" section documenting the capture gotchas found during the 2026-07-29 aircheck (master-vs-variant handling, `-reconnect_at_eof` zero-byte failure, MPEG-TS acquisition, preflight checklist).
@@ -24,6 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - CLI flags for `--help`, `--quiet`, `--url`, `--output`, `--monitor`, `--keywords`, `--until`, and `--segment-length`.
 - Per-segment stall protection that kills hung `ffmpeg` processes after 2x the requested segment length.
 - Troubleshooting and contributing guidance in the README.
+
+### Dead channels
+
+Probed with `ffprobe -rw_timeout 15000000 -show_streams`: `abc` (404), `bloom-eu` (ffprobe hangs, never returns streams), `bloom-us` (403), `cbs-bal` (400), `cspan1`/`cspan2`/`cspan3` (403), `fox31` (rebroadcaster connect timeout; may be transient, re-probe before removing), `fstv` (hostname no longer resolves), `nasa` (invalid data), `weather` (404).
 
 ### Changed
 

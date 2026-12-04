@@ -24,13 +24,15 @@ Bash script (`record.sh`) that records public HLS live streams at the best avail
 - Mode 3 reads start/end from stdin; fed via heredoc for a no-TTY background run under `caffeinate -i`.
 - Output: `~/Movies/denver7-2026-12-03/` (5-min segments, 21:55–22:40) + raw ffmpeg backup in `backup-raw/` (5-min `d7_HHMMSS.ts`, 21:54–22:42).
 - Dashboard artifact: https://claude.ai/artifact/PCXPPXtfcZ1UjbsmtrE5de (source in `docs/artifacts/denver7-capture-dashboard.html`).
+- **Outcome:** recorded 21:43–23:02 (3.5 GB). Window was moved to 21:45–22:30, then extended to 23:00 at the user's request.
+- **Chris Hock did not appear.** Searched closed captions (EIA-608, extractable with `ffmpeg -f lavfi -i "movie=<file>[out+subcc]"`), Whisper large-v3 transcripts and 4-s frame sheets for Hock / Earth Saving / ESS. Only false hits: Keith Hawkins (trucker story) and "Hockeytown" (Avs). Analysis in `~/Movies/denver7-2026-12-03/analysis/`.
+- **Web stream has no ads:** every break shows a "Denver7+ will be right back" slate, so a paid spot or promo can only be caught off-air (antenna or cable).
+- **Recorder stalls at Uplynk asset switches** (22:00 program change and ad breaks): `record.sh` segments froze until the 2x timeout killed them (gaps 21:57–22:05, ~22:06–22:15, ~22:19–22:28). Plain `ffmpeg -reconnect 1 -c copy -f segment -segment_time 300` captures of the same URL kept recording; two run in parallel gave full coverage. Raw files carry scrambled timestamps and 10 audio tracks; re-time before analysis.
+- `ffmpeg -t` counts media time, so captures overran past their end time when the stream stalled; stop them with SIGINT/SIGTERM.
 
 ## Open PRs / issues
-In flight 2026-12-03 (cli-subagents workers on apbpa):
-- `feat/denver-channels` — Denver7 / 9News / KWGN channels, dead-URL sweep, keywords Hock + Earth Saving
-- `feat/oneshot-flags` — `--start/--end`, `--probe-timeout`, non-TTY defaults
-- `feat/launchd-scheduler` — `scripts/schedule-capture.sh` + `docs/SCHEDULING.md`
-- `docs/capture-dashboard` — this HANDOFF, `progress.json`, dashboard source
+- #11, #12, #13 merged 2026-12-03 23:48 MT.
+- #14 `feat/denver-channels` (Denver7 / 9NEWS channels, dead-URL sweep, Hock + Earth Saving keywords): main merged in, waiting on the review gate.
 
 ## How to run
 ```bash
@@ -44,3 +46,5 @@ No automated test suite is documented in the README (GitHub Actions on essremode
 ## Next steps (inferred)
 - Stream URLs rot (see #8); re-verify the channel catalog periodically.
 - Keyword monitor mode is marked experimental in the README; stabilizing it is a possible follow-up.
+- Make `record.sh` survive Uplynk asset switches: use a continuous `ffmpeg -f segment` capture instead of one ffmpeg per segment, or restart a segment when the file stops growing for 30 s.
+- Add a `scripts/find-in-captions.sh` helper (CC extraction + grep) so keyword search works without Whisper.

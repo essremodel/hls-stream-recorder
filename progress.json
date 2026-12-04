@@ -1,25 +1,25 @@
 {
-  "updated": "2026-12-03T21:45:00-07:00",
+  "updated": "2026-12-04T00:05:00-07:00",
   "goal": "Capture Chris Hock on Denver7 News at 10 p.m. (2026-12-03) and harden the recorder for future TV hits",
   "dashboard": "https://claude.ai/artifact/PCXPPXtfcZ1UjbsmtrE5de",
   "capture": {
     "stream": "https://content.uplynk.com/channel/4608c2dc86a14e3db517ef7e5042a915.m3u8",
     "primary_output": "~/Movies/denver7-2026-12-03/",
     "backup_output": "~/Movies/denver7-2026-12-03/backup-raw/",
-    "window": "requested 21:45-22:30 MT; backup 21:43-22:42, primary 21:55-22:40",
+    "window": "recorded 21:43-23:02 MT (requested 21:45-22:30, extended to 23:00)",
     "segment_seconds": 300,
-    "status": "recording"
+    "status": "done; Chris Hock not found (captions, Whisper, frames)"
   },
   "tasks": [
     {"id": 1, "item": "Find and verify Denver7 live stream", "status": "done"},
     {"id": 2, "item": "Start primary and backup capture", "status": "done"},
-    {"id": 3, "item": "Denver channels + dead-URL sweep + keywords", "status": "running", "branch": "feat/denver-channels"},
-    {"id": 4, "item": "--start/--end flags, probe timeout fix", "status": "running", "branch": "feat/oneshot-flags"},
-    {"id": 5, "item": "launchd one-shot scheduler", "status": "running", "branch": "feat/launchd-scheduler"},
-    {"id": 6, "item": "Clip Chris's segment to MP4 + PNG stills", "status": "waiting"},
+    {"id": 3, "item": "Denver channels + dead-URL sweep + keywords", "status": "review-gate", "branch": "feat/denver-channels"},
+    {"id": 4, "item": "--start/--end flags, probe timeout fix", "status": "merged #13", "branch": "feat/oneshot-flags"},
+    {"id": 5, "item": "launchd one-shot scheduler", "status": "merged #12", "branch": "feat/launchd-scheduler"},
+    {"id": 6, "item": "Clip Chris's segment to MP4 + PNG stills", "status": "n/a: not on air"},
     {"id": 7, "item": "Captioned vertical cut for social", "status": "waiting"},
     {"id": 8, "item": "Upload clip to large-media storage", "status": "waiting"},
-    {"id": 9, "item": "HANDOFF.md, progress.json, dashboard in repo", "status": "running", "branch": "docs/capture-dashboard"},
+    {"id": 9, "item": "HANDOFF.md, progress.json, dashboard in repo", "status": "merged #11", "branch": "docs/capture-dashboard"},
     {"id": 10, "item": "Draft (not send) text to Chris with stills", "status": "needs-approval"},
     {"id": 11, "item": "Post clip to ESS news page", "status": "needs-approval"},
     {"id": 12, "item": "/refresh-client-context on a Chris Hock repo", "status": "needs-repo-choice"}

@@ -415,6 +415,14 @@ Both accessible sources are live-edge only. Measured 2026-07-29:
 
 If a specific airing matters, **the recorder must already be running on the right channel before it starts.** There is no catching up afterward.
 
+### Other Denver stations (probed 2026-12-03)
+
+| Station | Entry | Notes |
+| --- | --- | --- |
+| Denver7 (KMGH ABC 7) | `denver7`, `denver7-wx`, `denver7-brk` | Uplynk feeds from `denver7.com/live`. Uplynk takes ~8 s to probe (default timeout is now 20 s). At program and ad-break switches Uplynk changes assets and record.sh segments can stall until the 2x timeout; on 2026-12-03 a plain ffmpeg -f segment capture of the same URL survived them. |
+| 9NEWS (KUSA) | `kusa9` | TEGNA CDN master found in the `9news.com/watch` page source; up to 1080p. |
+| KWGN / FOX31 (KDVR) | `fox31` only | KWGN: no public stream found (checked 2026-12-03); see above. FOX31 (`kdvr.com/live/fox31/`) returns 403 to non-browser clients and the existing third-party rebroadcast failed its 2026-12-03 probe (connect timeout), so `fox31` is commented out in `channels.conf` as `# DEAD 2026-12-03`. |
+
 ### FOX 31 Denver / KDVR (`fox31`)
 
 The `fox31` entry uses a **third-party rebroadcast** from the public [iptv-org](https://github.com/iptv-org/iptv) directory (`stream.cammonitorplus.net`), not KDVR's own CDN — KDVR does not publish a direct public HLS URL, and `kdvr.com` serves a bot wall (HTTP 403) to non-browser clients. Lessons from the 2026-07-29 Great Day Colorado aircheck capture:
