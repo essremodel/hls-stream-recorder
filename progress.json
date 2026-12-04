@@ -31,6 +31,6 @@
     {"id": 18, "item": "Fake-HLS asset-switch regression test", "status": "merged #21"},
     {"id": 19, "item": "No gap at asset switches (merge_pmt_versions)", "status": "merged #22"},
     {"id": 20, "item": "Airdate research", "status": "done: no Dec 3 booking found (~75%)"},
-    {"id": 21, "item": "Trash or keep 3.5 GB recordings", "status": "needs-approval"}
+    {"id": 21, "item": "Trash or keep 3.5 GB recordings", "status": "kept (user decision 2026-12-04)"}
   ]
 }

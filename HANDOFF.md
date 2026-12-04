@@ -39,7 +39,7 @@ Bash script (`record.sh`) that records public HLS live streams at the best avail
 - Output: `~/Movies/denver7-2026-12-03/` (5-min segments, 21:55–22:40) + raw ffmpeg backup in `backup-raw/` (5-min `d7_HHMMSS.ts`, 21:54–22:42).
 - Dashboard artifact: https://claude.ai/artifact/PCXPPXtfcZ1UjbsmtrE5de (source in `docs/artifacts/denver7-capture-dashboard.html`).
 - **Outcome:** recorded 21:43–23:02 (3.5 GB). Window was moved to 21:45–22:30, then extended to 23:00 at the user's request.
-- **Chris Hock did not appear.** Searched closed captions (EIA-608, extractable with `ffmpeg -f lavfi -i "movie=<file>[out+subcc]"`), Whisper large-v3 transcripts and 4-s frame sheets for Hock / Earth Saving / ESS. Only false hits: Keith Hawkins (trucker story) and "Hockeytown" (Avs). Analysis in `~/Movies/denver7-2026-12-03/analysis/`.
+- **Chris Hock did not appear.** Searched closed captions (EIA-608, extractable with `ffmpeg -f lavfi -i "movie=<file>[out+subcc]"`), Whisper large-v3 transcripts and 4-s frame sheets for Hock / Earth Saving / ESS. Only false hits: Keith Hawkins (trucker story) and "Hockeytown" (Avs). Analysis in `~/Movies/denver7-2026-12-03/analysis/`. The user chose on 2026-12-04 to keep the recordings (3.5 GB).
 - **Web stream has no ads:** every break shows a "Denver7+ will be right back" slate, so a paid spot or promo can only be caught off-air (antenna or cable).
 - **Recorder stalls at Uplynk asset switches** (22:00 program change and ad breaks): `record.sh` segments froze until the 2x timeout killed them (gaps 21:57–22:05, ~22:06–22:15, ~22:19–22:28). Plain `ffmpeg -reconnect 1 -c copy -f segment -segment_time 300` captures of the same URL kept recording; two run in parallel gave full coverage. Raw files carry scrambled timestamps and 10 audio tracks; re-time before analysis.
 - `ffmpeg -t` counts media time, so captures overran past their end time when the stream stalled; stop them with SIGINT/SIGTERM.
@@ -64,5 +64,4 @@ Regression test: `/opt/homebrew/bin/bash tests/run-switch-test.sh` (~4 min, offl
 - Stream URLs rot (see #8); re-verify the channel catalog periodically.
 - Keyword monitor mode is marked experimental in the README; stabilizing it is a possible follow-up.
 - Monitor mode and `--legacy-segments` do not use `merge_pmt_versions=1` yet and can still stall at asset switches.
-- Decide whether to keep or trash `~/Movies/denver7-2026-12-03` (3.5 GB); needs the user's OK.
 - Unstarred ideas: clean MP4 re-timing, coverage report, notifications, contact sheets, shellcheck gate.
