@@ -128,7 +128,7 @@ Built-in channels are sourced from publicly available free streams. Many origina
 | `--keywords <file>` | Use a custom keywords file for monitor mode |
 | `--until <time>` | Stop monitor mode at a specific time |
 | `--segment-length <sec>` | Segment length in seconds, 30-3600 (default: 300 when recording, 150 in monitor mode) |
-| `--stall-timeout <sec>` | Restart `ffmpeg` into a new file when the newest segment has not grown for `<sec>` seconds (default: 30, minimum 5) |
+| `--stall-timeout <sec>` | Restart `ffmpeg` into a new file when the newest segment has not grown for `<sec>` seconds (default: 30, minimum 5). A safety net: asset switches no longer need it (see [Uplynk / asset switches](#uplynk--asset-switches)) |
 | `--legacy-segments` | Use the old engine: one `ffmpeg` per segment, stopped by `-t` media time, with one retry and a 2x-duration timeout |
 | `--url <url>` | Set the HLS master playlist URL |
 | `--output <dir>` | Write recordings to a custom output directory |
@@ -218,6 +218,7 @@ End time: 4:00pm
 Uplynk-hosted streams (`content.uplynk.com`, e.g. the Denver7 feeds) switch assets at program changes and ad breaks. The old engine, which started a fresh `ffmpeg` for every segment, stalled at those switches until its 2x timeout killed the segment, leaving 5-9 minute gaps in the 2026-12-03 Denver7 capture. A plain continuous `ffmpeg -reconnect 1 -reconnect_streamed 1 -f segment` capture of the same URL kept recording, so that is now the default engine:
 
 - One `ffmpeg` runs for the whole window with `-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 10 -map 0:v:0? -map 0:a? -c copy -f segment -segment_time <len> -reset_timestamps 1 -strftime 1`.
+- For `.m3u8` inputs it also passes `-seg_format_options merge_pmt_versions=1` to the HLS demuxer. An Uplynk asset switch can move the video and audio to new MPEG-TS PIDs. Without this option `ffmpeg` treats them as new streams, the `-map` chosen at startup gets no more packets, and the output stalls until the watchdog restarts it (a ~36 s hole in the offline test). With it, the new PIDs keep feeding the same output streams and the switch records with no gap and no restart (see [Testing](#testing)).
 - Files are named `w<window>p<part>_<YYYYMMDD-HHMMSS>.ts`, where the timestamp is the segment's local start time. `<part>` increases each time the watchdog restarts `ffmpeg`, so a restart never overwrites an earlier file.
 - If the newest file stops growing for `--stall-timeout` seconds (default 30), the watchdog kills `ffmpeg` (SIGTERM, SIGKILL after 5 s) and starts a new one. If `ffmpeg` exits on its own before the window end, it is restarted after 5 s. Each restart is printed, logged to `capture.log` in the output folder and counted in the summary.
 - The window ends by wall clock: `ffmpeg` gets SIGINT at the end time and SIGTERM 10 s later if it is still running. `ffmpeg -t` counts media time, so it overran end times when the stream stalled.
@@ -441,7 +442,7 @@ If a specific airing matters, **the recorder must already be running on the righ
 
 | Station | Entry | Notes |
 | --- | --- | --- |
-| Denver7 (KMGH ABC 7) | `denver7`, `denver7-wx`, `denver7-brk` | Uplynk feeds from `denver7.com/live`. Uplynk takes ~8 s to probe (default timeout is now 20 s). At program and ad-break switches Uplynk changes assets and record.sh segments can stall until the 2x timeout; on 2026-12-03 a plain ffmpeg -f segment capture of the same URL survived them. |
+| Denver7 (KMGH ABC 7) | `denver7`, `denver7-wx`, `denver7-brk` | Uplynk feeds from `denver7.com/live`. Uplynk takes ~8 s to probe (default timeout is now 20 s). At program and ad-break switches Uplynk changes assets; the default continuous engine records through them with no gap (see [Uplynk / asset switches](#uplynk--asset-switches)). Only `--legacy-segments` still stalls there. |
 | 9NEWS (KUSA) | `kusa9` | TEGNA CDN master found in the `9news.com/watch` page source; up to 1080p. |
 | KWGN / FOX31 (KDVR) | `fox31` only | KWGN: no public stream found (checked 2026-12-03); see above. FOX31 (`kdvr.com/live/fox31/`) returns 403 to non-browser clients and the existing third-party rebroadcast failed its 2026-12-03 probe (connect timeout), so `fox31` is commented out in `channels.conf` as `# DEAD 2026-12-03`. |
 
@@ -483,6 +484,10 @@ The `fox31` entry uses a **third-party rebroadcast** from the public [iptv-org](
 - Check available disk space before long runs.
 - Use `--output` to target a volume with more free space.
 - Delete old `recording_*` folders and large `.ts` / `.mp4` files you no longer need.
+
+## Testing
+
+- [Testing](docs/TESTING.md) — offline asset-switch regression test
 
 ## Contributing
 
