@@ -470,3 +470,7 @@ The `fox31` entry uses a **third-party rebroadcast** from the public [iptv-org](
 ## License
 
 The existing README identifies this project as **MIT**, but this repository does not include a license file. That statement is retained here for context; a complete license grant has not been added or inferred by this documentation update.
+
+## Skills
+
+- [Capture a TV appearance](./.claude/skills/capture-tv-appearance/SKILL.md): runbook for recording a live news stream and searching it for a person or ad.
