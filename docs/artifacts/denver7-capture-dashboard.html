@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Denver7 Capture Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a broadcast control-room run sheet, clinical and current
+   IDEA: a Swiss departure board for tonight's 10 PM newscast capture
+   PICTURE: big hanging times with the recording window drawn as a timeline bar
+   COLOUR and TYPE: white, black, signal red #e4002b, one grey; Archivo wide 800 + Archivo
+   LAYOUT: strict left edge, wide left numeral column, thick top rule */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--mut:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#d9d9d9,#2c2c2c);--red:#e4002b;--ok:light-dark(#111,#f2f2f2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px);max-width:1240px;margin:0 auto}
+.top{border-top:10px solid var(--ink)}
+h1{font:800 clamp(32px,5vw,52px)/1.05 Archivo;font-stretch:112%;margin:0 0 10px;text-wrap:balance}
+h2{font:800 26px/1.1 Archivo;font-stretch:112%;margin:0 0 14px;border-top:4px solid var(--ink);padding-top:12px}
+.lede{color:var(--mut);max-width:70ch;margin:0}
+.board{display:grid;grid-template-columns:minmax(0,10rem) minmax(0,1fr);gap:0 24px;margin-top:28px}
+.board .t{font:800 clamp(28px,4vw,44px)/1 Archivo;font-stretch:112%;font-variant-numeric:tabular-nums;white-space:nowrap;padding:14px 0;border-bottom:1px solid var(--line)}
+.board .d{padding:16px 0;border-bottom:1px solid var(--line)}
+.board .d b{display:block;font-size:17px}
+.board .d span{color:var(--mut);font-size:14px}
+.live .t{color:var(--red)}
+.bar{position:relative;height:56px;margin:28px 0 8px;background:var(--line)}
+.bar i{position:absolute;top:0;bottom:0;background:var(--ink)}
+.bar .air{background:var(--red)}
+.ticks{display:flex;justify-content:space-between;color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mut);font-size:13px}
+.s{white-space:nowrap;font-weight:600}
+.s.done{color:var(--ok)}.s.run{color:var(--red)}.s.wait{color:var(--mut)}
+.star{color:var(--red);font-weight:800}
+small{color:var(--mut)}
+@media(max-width:600px){.board{grid-template-columns:minmax(0,6.5rem) minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<div class="top"><section class="band">
+<h1>Recorder armed for Denver7 News at 10</h1>
+<p class="lede" id="status">Capturing Chris Hock's appearance on KMGH (ABC 7), Thursday 3 December 2026. Updated 21:45 MT.</p>
+<div class="bar" aria-label="Recording timeline 21:50 to 22:45"><i style="left:9%;width:82%"></i><i class="air" style="left:18%;width:55%"></i></div>
+<div class="ticks"><span>21:50</span><span>22:00 on air</span><span>22:30</span><span>22:45</span></div>
+<div class="board" id="board"></div>
+</section></div>
+<section class="band"><h2>Workers and roadmap</h2>
+<table class="stack"><thead><tr><th></th><th>Item</th><th>Status</th><th>Owner</th><th>PR</th></tr></thead><tbody id="tasks"></tbody></table>
+<p><small>Workers run on the apbpa account via cli-subagents. ★ marks the recommended top 10.</small></p>
+</section>
+<section class="band"><h2>Capture details</h2>
+<table class="stack"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody id="facts"></tbody></table>
+</section>
+<script>{
+const board=[
+ ["21:40","Primary armed","record.sh quality test passed, 1280x720 h264, 304 KB/s","live"],
+ ["21:54","Backup starts","Raw ffmpeg copy of the same feed, 5-minute files",""],
+ ["21:55","Primary starts","record.sh mode 3, 5-minute segments with captions",""],
+ ["22:00","On air","Denver7 News at 10 p.m.","live"],
+ ["22:40","Capture ends","Then find Chris's segment by captions or by eye",""]];
+const tasks=[
+ ["★","Find and verify Denver7 live stream","done","main","—"],
+ ["★","Start primary and backup capture","done","main","—"],
+ ["★","Add Denver7, 9News, KWGN to channels.conf; prune dead URLs","run","worker: hls-denver-channels","pending"],
+ ["★","--start/--end flags and longer probe timeout","run","worker: hls-oneshot-flags","pending"],
+ ["★","launchd one-shot scheduler for future TV hits","run","worker: hls-launchd-scheduler","pending"],
+ ["★","Clip Chris's segment to MP4 plus PNG stills","wait","main, after 22:40","—"],
+ ["★","Captioned vertical cut for social","wait","worker, after clip","—"],
+ ["★","Upload clip to large-media storage","wait","worker, after clip","—"],
+ ["★","HANDOFF.md, progress.json, this dashboard in repo","run","main","pending"],
+ ["★","Keywords: Hock, Earth Saving","run","worker: hls-denver-channels","pending"],
+ ["","Draft (not send) text to Chris with stills","wait","main, needs your OK","—"],
+ ["","Post clip to ESS news page","wait","needs your OK","—"],
+ ["","/refresh-client-context on a Chris Hock repo","wait","needs repo choice","—"]];
+const facts=[["Stream","content.uplynk.com/channel/4608c2dc…m3u8 (Denver7 live, data-m3u8 on denver7.com/live)"],["Primary output","~/Movies/denver7-2026-12-03/"],["Backup output","~/Movies/denver7-2026-12-03/backup-raw/"],["Fix applied","Probe timeout raised 5 s → 30 s in a temporary copy; PR in progress"],["Mac","Plugged in, lid open; caffeinate holds it awake"]];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lbl={done:"Done",run:"Running",wait:"Waiting"};
+document.getElementById('board').innerHTML=board.map(([t,a,b,c])=>`<div class="t ${c}">${esc(t)}</div><div class="d ${c}"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');
+document.getElementById('tasks').innerHTML=tasks.map(([s,i,st,o,p])=>`<tr><td class="star">${s}</td><td>${esc(i)}</td><td class="s ${st}">${lbl[st]}</td><td>${esc(o)}</td><td>${esc(p)}</td></tr>`).join('');
+document.getElementById('facts').innerHTML=facts.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('');
+}</script>
+</body></html>
