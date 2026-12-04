@@ -29,6 +29,7 @@ END_EPOCH=$(date -j -f '%H:%M:%S' "${END_HM}:00" +%s)
 ffmpeg -nostdin -hide_banner -loglevel error \
     -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 10 \
     -i "$URL" -map '0:v:0?' -map '0:a?' -c copy \
+    -seg_format_options merge_pmt_versions=1 \
     -f segment -segment_time "$SEG_SEC" -reset_timestamps 1 -strftime 1 \
     "$OUT/ctl_%H%M%S.ts" &
 FF=$!
@@ -36,5 +37,8 @@ while kill -0 "$FF" 2>/dev/null && [ "$(date +%s)" -lt "$END_EPOCH" ]; do
     sleep 1
 done
 kill -INT "$FF" 2>/dev/null
-wait "$FF"
+# ffmpeg can hang on a stalled input after SIGINT; escalate after 10 s.
+for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$FF" 2>/dev/null || break; sleep 1; done
+kill -TERM "$FF" 2>/dev/null
+wait "$FF" 2>/dev/null
 exit 0
