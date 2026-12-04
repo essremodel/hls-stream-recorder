@@ -407,9 +407,12 @@ Arguments:
 Capture engine:
   Each recording window runs ONE ffmpeg with the segment muxer (-f segment,
   -reconnect) writing timestamped .ts files, so the capture survives Uplynk
-  asset switches at program changes and ad breaks. A watchdog restarts ffmpeg
-  into a new file when output stops growing, and windows end by wall clock
-  (SIGINT, then SIGTERM after ${STOP_GRACE_SEC}s), not by media time.
+  asset switches at program changes and ad breaks. For .m3u8 inputs the HLS
+  demuxer runs with merge_pmt_versions=1, so when an asset switch moves the
+  MPEG-TS PIDs ffmpeg keeps writing the same output streams instead of
+  stalling. A watchdog restarts ffmpeg into a new file when output stops
+  growing (--stall-timeout), and windows end by wall clock (SIGINT, then
+  SIGTERM after ${STOP_GRACE_SEC}s), not by media time.
 
 Unattended runs:
   When stdin has no answer (e.g. < /dev/null under cron/launchd), prompts fall
@@ -2858,7 +2861,16 @@ record_window_continuous() {
     local PREFIX FFLOG FF_PID REASON LAUNCH_TS NOW_TS NOW_CLOCK
     local CUR_FILE NEWEST SIZE LAST_SIZE LAST_GROWTH SEG_SEEN_TS
     local E PCT GPCT BAR GBAR SZ LASTERR SI=0 f
-    local -a FILES
+    local -a FILES DEMUX_OPTS=()
+
+    # At an Uplynk asset switch the MPEG-TS PIDs change. Without
+    # merge_pmt_versions the HLS demuxer adds new streams that the -map set at
+    # open time never sees, and the output stalls until the watchdog restarts
+    # ffmpeg. With it, the new PIDs feed the existing output streams.
+    # (seg_format_options is an HLS-demuxer option; other inputs reject it.)
+    case "${BEST_URL%%\?*}" in
+        *.m3u8|*.M3U8) DEMUX_OPTS=(-seg_format_options merge_pmt_versions=1) ;;
+    esac
 
     while true; do
         NOW_CLOCK=$(now_seconds_since_run_day)
@@ -2872,7 +2884,7 @@ record_window_continuous() {
 
         ffmpeg -nostdin -hide_banner -loglevel error -user_agent "$HTTP_USER_AGENT" \
             -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 10 \
-            -i "$BEST_URL" -map '0:v:0?' -map '0:a?' -c copy \
+            "${DEMUX_OPTS[@]}" -i "$BEST_URL" -map '0:v:0?' -map '0:a?' -c copy \
             -f segment -segment_format mpegts -segment_time "$SEGMENT_SEC" \
             -reset_timestamps 1 -strftime 1 \
             "${OUT_DIR}/${PREFIX}%Y%m%d-%H%M%S.ts" 2>"$FFLOG" &

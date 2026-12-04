@@ -93,6 +93,12 @@ growing, and `-t` never fires because output time stops advancing. On its own,
 a timestamp jump with the same PIDs (`FAKEHLS_SAME_PIDS=1`) does not stall
 ffmpeg 8.1: its discontinuity handling absorbs the jump.
 
+The fix is the MPEG-TS demuxer's `merge_pmt_versions` option, passed through
+the HLS demuxer as `-seg_format_options merge_pmt_versions=1`. It reuses the
+existing streams when the elementary streams move to new PIDs, so the mapped
+outputs keep getting packets across the switch. The continuous engine adds it
+for `.m3u8` inputs.
+
 ### Results
 
 Run 2026-12-04 against record.sh from PR #20 (`5063194`), ffmpeg 8.1, macOS:
@@ -112,3 +118,16 @@ Run 2026-12-04 against record.sh from PR #20 (`5063194`), ffmpeg 8.1, macOS:
   ~36 s hole. With `--stall-timeout 10` the hole is ~16 s. Closing it fully
   needs ffmpeg to pick up the new streams (or a restart triggered by the
   playlist's `#EXT-X-DISCONTINUITY`), not just a faster watchdog.
+
+Re-run 2026-12-04 with `merge_pmt_versions=1` in the continuous engine
+(ffmpeg 8.1.2):
+
+| record.sh args | Result | Largest gap | Last write vs end | Exit vs end |
+| --- | --- | --- | --- | --- |
+| (default) | **PASS** | 0.0 s, 0 restarts | +1.1 s | +3 s |
+| `--legacy-segments` | **FAIL** (not fixed) | 113.3 s | +18.2 s | +84 s |
+
+The 720p/48 kHz → 480p/44.1 kHz switch lands inside one segment file of the
+same `ffmpeg`. A 2-minute live run on Denver7 Weather had 0 restarts, and a
+25 s capture of the main Denver7 channel with the option kept all 10 audio
+tracks and the CC1 captions.

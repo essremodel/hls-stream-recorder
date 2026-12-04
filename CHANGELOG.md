@@ -56,6 +56,7 @@ Probed with `ffprobe -rw_timeout 15000000 -show_streams`: `abc` (404), `bloom-eu
 
 ### Fixed
 
+- Continuous engine: no more ~36 s hole at an Uplynk asset switch that moves the stream to new MPEG-TS PIDs. `ffmpeg` now opens `.m3u8` inputs with `-seg_format_options merge_pmt_versions=1`, so the new PIDs feed the existing output streams instead of starving the startup `-map` until the 30 s stall watchdog restarted it. The offline switch test (`tests/run-switch-test.sh`) now passes on defaults with a 0 s gap and 0 restarts (was FAIL, 36 s); `--legacy-segments` still fails it (113 s).
 - Reduced the chance of orphaned background `ffmpeg` processes during interrupted runs.
 - Added a clear failure message when `python3` is missing instead of failing later in parsing helpers.
 - Added overlap merging for adjacent monitor matches, low-disk buffer flushing, and stream refresh handling after monitor segment failures.
