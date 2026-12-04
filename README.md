@@ -121,6 +121,9 @@ Built-in channels are sourced from publicly available free streams. Many origina
 | `--test-streams` | Probe all configured streams and print online/offline status |
 | `--update-channels` | Stub for future channel-guide sync; currently prints a placeholder message and exits |
 | `--mode <1-4>` | Skip the mode prompt and choose a recording mode directly |
+| `--start <time>` | Start a one-shot capture at `<time>` (24h `22:00` or 12h `10:00pm`); implies mode 3 and skips the time prompts. Requires `--end` |
+| `--end <time>` | End the one-shot capture at `<time>`. An end earlier than the start runs past midnight; a window already over today is scheduled for tomorrow |
+| `--probe-timeout <sec>` | Seconds to wait for the startup stream probe (default: 20; also settable via `HLS_PROBE_TIMEOUT`). Uplynk (`content.uplynk.com`) masters take ~8 s |
 | `--monitor` | Enable keyword monitor mode (experimental) |
 | `--keywords <file>` | Use a custom keywords file for monitor mode |
 | `--until <time>` | Stop monitor mode at a specific time |
@@ -139,7 +142,10 @@ Built-in channels are sourced from publicly available free streams. Many origina
 ./record.sh --url https://your-stream.com/index.m3u8 --output /tmp/hls-capture
 ./record.sh --quiet --stream cbs4 --mode 1
 ./record.sh --stream abc --monitor --keywords ./keywords.txt --until 23:00
+./record.sh --stream cbs4 --start 9:55pm --end 11:00pm --quiet --output /tmp/late-news < /dev/null
 ```
+
+For unattended runs (cron, launchd, `at`), redirect stdin from `/dev/null`. Any prompt that gets no answer falls back to its default (first stream, mode 1); prompts without a default (mode 2 duration, mode 3 times, the offline-stream retry menu) exit with an error, so pass `--start`/`--end` for one-shot captures.
 
 On an interactive run, you'll see a stream picker first and then the recording-mode menu:
 
