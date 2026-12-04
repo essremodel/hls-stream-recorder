@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Continuous capture engine (now the default for modes 1-3): one `ffmpeg` per recording window with the segment muxer (`-f segment -segment_time <len> -reset_timestamps 1 -strftime 1`) and `-reconnect` flags, writing `w<window>p<part>_<YYYYMMDD-HHMMSS>.ts` files. It keeps recording through Uplynk asset switches at program changes and ad breaks, which left 5-9 minute gaps in the 2026-12-03 Denver7 capture. Per-segment progress, file reports and `.srt` captions (lavfi `subcc`) are driven by watching the segment files appear.
+- Stall watchdog for the continuous engine: when the newest file has not grown for `--stall-timeout SEC` (default 30) seconds, `ffmpeg` is killed and restarted into a new file set (never overwriting). An `ffmpeg` that exits early is restarted after 5 s. Restarts are printed, written to `capture.log` in the output folder and counted in the summary.
+- `--legacy-segments` flag to keep the old one-`ffmpeg`-per-segment `.mp4` engine.
+- README "Uplynk / asset switches" section.
+
 - Denver local channels under "Colorado Local": `denver7` (Denver7 / KMGH ABC 7, 1280x720), `denver7-wx` (Denver7 Weather), `denver7-brk` (Denver7 Breaking) and `kusa9` (9NEWS / KUSA, up to 1080p, found in the `9news.com/watch` page source). The Uplynk-hosted Denver7 feeds need a stream probe longer than the old 5 s default (now 20 s; see Changed).
 - `Hock` and `Earth Saving` keywords in `keywords.txt`.
 - `--start TIME` / `--end TIME` flags for fully non-interactive one-shot captures. They imply mode 3, accept 24h (`22:00`) or 12h (`10:00pm`) times, treat an end earlier than the start as the next day, and roll a window that is already over today to tomorrow.
@@ -33,6 +38,8 @@ Probed with `ffprobe -rw_timeout 15000000 -show_streams`: `abc` (404), `bloom-eu
 
 ### Changed
 
+- Recording windows now end by wall clock: `ffmpeg` gets SIGINT at the end time and SIGTERM 10 s later, instead of stopping after `-t` seconds of media time (which overran end times when the stream stalled).
+- `--segment-length` now sets the segment length for recording modes too (default 300 s; monitor mode keeps its 150 s default).
 - Raised the default startup stream-probe timeout from 5 s to 20 s. Uplynk (`content.uplynk.com`) masters take ~8 s to probe, so `--url <uplynk>` failed with "Stream probe failed ... timeout" (seen 2026-12-03).
 - Interactive prompts now fall back to their defaults when stdin has no answer (e.g. `< /dev/null`) instead of looping or failing; prompts with no default exit with a clear error.
 - Recording windows are tracked relative to the run's start day, so a mode 3 window can cross midnight.

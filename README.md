@@ -47,10 +47,10 @@ Install the [requirements](#requirements), then run `./record.sh` to choose a st
   - **Record Now (duration)** — start immediately for N minutes
   - **Record Now (time range)** — specify custom start/end times (12h or 24h format)
   - **Keyword monitor (experimental)** — rolling 2.5-minute segments with keyword-triggered retention
-- **5-minute segments** — fault-tolerant chunking so a stream hiccup doesn't lose everything
-- **Automatic retry** — retries a failed segment once after a short pause
-- **Stall protection** — kills a segment attempt that runs for more than 2x its target duration
-- **Closed captions** — attempts `.srt` extraction per segment
+- **Continuous capture** — one `ffmpeg` per recording window with the segment muxer and `-reconnect`, writing 5-minute `.ts` files that survive Uplynk asset switches (see [Uplynk / asset switches](#uplynk--asset-switches))
+- **Stall watchdog** — restarts `ffmpeg` into a new file when output stops growing for 30 s (`--stall-timeout`); restarts are counted in the summary
+- **Wall-clock stop** — each window ends at its clock time (SIGINT, then SIGTERM after 10 s), not after N seconds of media
+- **Closed captions** — extracts EIA-608 captions to an `.srt` next to each finished segment
 - **Live progress UI** — animated spinners, progress bars, file sizes, per-segment and overall progress
 - **CLI flags** — supports stream selection, mode shortcuts, quiet runs, custom output paths, and monitor-mode controls
 - **Detailed stream probe** — displays codec, resolution, FPS, color space, bitrate before recording
@@ -127,7 +127,9 @@ Built-in channels are sourced from publicly available free streams. Many origina
 | `--monitor` | Enable keyword monitor mode (experimental) |
 | `--keywords <file>` | Use a custom keywords file for monitor mode |
 | `--until <time>` | Stop monitor mode at a specific time |
-| `--segment-length <sec>` | Override the monitor segment length (default: 150) |
+| `--segment-length <sec>` | Segment length in seconds, 30-3600 (default: 300 when recording, 150 in monitor mode) |
+| `--stall-timeout <sec>` | Restart `ffmpeg` into a new file when the newest segment has not grown for `<sec>` seconds (default: 30, minimum 5) |
+| `--legacy-segments` | Use the old engine: one `ffmpeg` per segment, stopped by `-t` media time, with one retry and a 2x-duration timeout |
 | `--url <url>` | Set the HLS master playlist URL |
 | `--output <dir>` | Write recordings to a custom output directory |
 
@@ -210,6 +212,20 @@ End time: 4:00pm
 | `2:30PM` | 2:30 PM |
 | `9am` | 9:00 AM |
 | `21:00` | 9:00 PM |
+
+## Uplynk / asset switches
+
+Uplynk-hosted streams (`content.uplynk.com`, e.g. the Denver7 feeds) switch assets at program changes and ad breaks. The old engine, which started a fresh `ffmpeg` for every segment, stalled at those switches until its 2x timeout killed the segment, leaving 5-9 minute gaps in the 2026-12-03 Denver7 capture. A plain continuous `ffmpeg -reconnect 1 -reconnect_streamed 1 -f segment` capture of the same URL kept recording, so that is now the default engine:
+
+- One `ffmpeg` runs for the whole window with `-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 10 -map 0:v:0? -map 0:a? -c copy -f segment -segment_time <len> -reset_timestamps 1 -strftime 1`.
+- Files are named `w<window>p<part>_<YYYYMMDD-HHMMSS>.ts`, where the timestamp is the segment's local start time. `<part>` increases each time the watchdog restarts `ffmpeg`, so a restart never overwrites an earlier file.
+- If the newest file stops growing for `--stall-timeout` seconds (default 30), the watchdog kills `ffmpeg` (SIGTERM, SIGKILL after 5 s) and starts a new one. If `ffmpeg` exits on its own before the window end, it is restarted after 5 s. Each restart is printed, logged to `capture.log` in the output folder and counted in the summary.
+- The window ends by wall clock: `ffmpeg` gets SIGINT at the end time and SIGTERM 10 s later if it is still running. `ffmpeg -t` counts media time, so it overran end times when the stream stalled.
+- Captions are extracted from each finished `.ts` with `ffmpeg -f lavfi -i "movie=<file>[out+subcc]" -map 0:s -f srt`.
+- During ad breaks the Denver7 web stream shows a "Denver7+ will be right back" slate instead of TV ads.
+- Uplynk files can carry 10 audio tracks and timestamps that jump at asset switches; re-time them before analysis or editing.
+
+`--legacy-segments` brings back the old one-`ffmpeg`-per-segment `.mp4` engine. Keyword monitor mode (mode 4) still uses its own per-segment recorder.
 
 ## Scheduling
 
@@ -315,12 +331,15 @@ Files are saved to a date-stamped folder next to the script:
 
 ```text
 recording_20260313/
-├── segment_001.mp4
-├── segment_001.srt    (if captions available)
-├── segment_002.mp4
-├── segment_002.srt
+├── capture.log                       (ffmpeg starts, segments, restarts)
+├── w1p01_20260313-175500.ts
+├── w1p01_20260313-175500.srt         (if captions available)
+├── w1p01_20260313-180000.ts
+├── w1p02_20260313-180412.ts          (after a watchdog restart)
 ├── ...
 ```
+
+With `--legacy-segments` the files are `segment_001.mp4`, `segment_001.srt`, and so on.
 
 On macOS, the output folder opens automatically in Finder when recording completes. On Linux, the script uses `xdg-open` when available in a GUI session.
 
@@ -338,16 +357,19 @@ After all windows finish, you get a full report:
   Segments    24 ok  0 failed  /  24 total
   Total size  8.2 GB
   Captions    24 .srt files
+  Restarts    1 (stall watchdog / ffmpeg exits)
   Duration    192m 14s
   Location    /path/to/recording_20260313/
 ```
 
-If a segment needs intervention, you may also see lines like:
+If the stream stalls, you will see lines like:
 
 ```text
-    ↻ Retry 2/2 in 5s after segment failure
-    ⚠ Segment stalled and hit the 2x timeout (300s → 600s)
+  ⚠ No new data for 30s in w1p01_20260313-180000.ts — restarting ffmpeg into a new file
+  ↻ ffmpeg restarted (#1) → w1p02_*.ts
 ```
+
+With `--legacy-segments`, a failing segment shows `↻ Retry 2/2 in 5s after segment failure` or `⚠ Segment stalled and hit the 2x timeout (300s → 600s)` instead.
 
 ## How It Works
 
@@ -356,10 +378,10 @@ If a segment needs intervention, you may also see lines like:
 3. **Probe** the selected variant with `ffprobe` for codec details
 4. **Test** — record 15 seconds, verify file size and resolution
 5. **Wait** for the scheduled start time (or start immediately in on-demand mode)
-6. **Record** in 5-minute segments using `ffmpeg -c copy` (no re-encoding)
-7. **Retry** a failed segment once after a 5-second pause
-8. **Enforce a timeout** if a segment stalls far beyond its target duration
-9. **Extract captions** in parallel from the master URL
+6. **Record** the window with one `ffmpeg -c copy -f segment` process (no re-encoding), which writes a new `.ts` file every 5 minutes
+7. **Watch** the newest file and restart `ffmpeg` into a new file if it stops growing for 30 s or exits early
+8. **Stop** at the window's end time (SIGINT, then SIGTERM after 10 s)
+9. **Extract captions** from each finished segment file
 10. **Repeat** for each recording window
 11. **Summarize** and open the output folder
 
@@ -377,7 +399,7 @@ If a segment needs intervention, you may also see lines like:
 
 ## Tips
 
-- **Segment duration** — 5 minutes is a good balance between fault tolerance and file count. Increase `SEGMENT_SEC` for fewer, larger files.
+- **Segment duration** — 5 minutes is a good balance between fault tolerance and file count. Use `--segment-length` (or `SEGMENT_SEC`) for fewer, larger files.
 - **Adding more windows** — add `WIN3_*` variables and append them to the arrays in the scheduled-mode case block.
 - **Cron/launchd** — to run unattended, skip the prompts entirely: `./record.sh --quiet --stream cbs4 --mode 1` uses scheduled mode with the built-in Denver CBS stream.
 - **Monitor mode** — for long runs, point `--output` at a disk with plenty of free space and keep `monitor.log` under review for CC warnings.
@@ -444,7 +466,9 @@ The `fox31` entry uses a **third-party rebroadcast** from the public [iptv-org](
 
 ### `ffmpeg` hangs or a segment times out
 
-- The recorder now kills a segment attempt if it runs for more than 2x the requested segment length.
+- The stall watchdog restarts `ffmpeg` into a new file when the newest segment has not grown for 30 s; lower it with `--stall-timeout 15` for faster recovery, or raise it for streams with long gaps.
+- `capture.log` in the output folder records every `ffmpeg` start, finished segment and restart with the last `ffmpeg` error line.
+- With `--legacy-segments`, a segment attempt is killed if it runs for more than 2x the requested segment length.
 - If this happens repeatedly, the upstream stream may be unstable or the selected URL may no longer be valid.
 - Try a shorter recording window first to confirm the stream is still healthy.
 
@@ -458,7 +482,7 @@ The `fox31` entry uses a **third-party rebroadcast** from the public [iptv-org](
 
 - Check available disk space before long runs.
 - Use `--output` to target a volume with more free space.
-- Delete old `recording_*` folders and large `.mp4` files you no longer need.
+- Delete old `recording_*` folders and large `.ts` / `.mp4` files you no longer need.
 
 ## Contributing
 
