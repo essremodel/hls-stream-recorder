@@ -6,11 +6,20 @@ Last updated: 2026-12-04 (PR log refresh; facts from `git log origin/main` and `
 Bash script (`record.sh`) that records public HLS live streams at the best available bitrate: parses the master playlist, selects a variant, runs a quality test and records in timed segments, with optional closed-caption extraction and an experimental keyword-monitor mode (from README).
 
 ## Current state
-- Default branch `main`, last merge #14 on 2026-12-04 (`492d5b4`). No open PRs at 2026-12-04 (`gh pr list`); open issues not re-checked.
+- Default branch `main`, last merge #22 on 2026-12-04 (`7e0840e`). No open PRs at 2026-12-04 13:35 MT (`gh pr list`); open issues not re-checked.
 - Files: `record.sh`, `channels.sh` / `channels.conf` (channel catalog + picker), `debug_cc.sh`, `keywords.txt`, `streams.example.txt`, `CHANGELOG.md`, `CONTRIBUTING.md`, `assets/`.
 - Requires Bash 4+ (macOS system `/bin/bash` is too old; use Homebrew Bash) and FFmpeg.
 
 ## Recent work (merged)
+- 2026-12-04 — #22 No gap at Uplynk asset switches: continuous engine passes `-seg_format_options merge_pmt_versions=1` before `-i` for `.m3u8` (merge commit; switch test 0.0 s gap, 0 restarts)
+- 2026-12-04 — #21 Offline fake-HLS asset-switch regression test (`tests/run-switch-test.sh`, `docs/TESTING.md`); positive control self-check passes
+- 2026-12-04 — #23 `.github/CODEOWNERS` (merged by another session)
+- 2026-12-04 — #20 Continuous capture engine, stall watchdog (`--stall-timeout`), wall-clock stop, `--legacy-segments`
+- 2026-12-04 — #19 `scripts/find-in-captions.sh` (search EIA-608 captions)
+- 2026-12-04 — #18 `scripts/cast-to-tv.sh` (Chromecast / Google Cast)
+- 2026-12-04 — #17 Off-air recording guide (`docs/OFF-AIR.md`)
+- 2026-12-04 — #16 `capture-tv-appearance` skill (mirrored to essremodel/ess-skills#233, `skills/hls-stream-recorder/`)
+- 2026-12-04 — #15 Handoff for #10–#14
 - 2026-12-04 — #14 Add Denver7 and 9NEWS channels, mark dead streams, add keywords (merged 07:02 UTC)
 - 2026-12-04 — #13 Non-interactive one-shot captures (`--start`/`--end`, `--probe-timeout`) (merged 06:48 UTC)
 - 2026-12-04 — #12 launchd scheduler for one-off TV captures (merged 06:48 UTC)
@@ -35,8 +44,12 @@ Bash script (`record.sh`) that records public HLS live streams at the best avail
 - **Recorder stalls at Uplynk asset switches** (22:00 program change and ad breaks): `record.sh` segments froze until the 2x timeout killed them (gaps 21:57–22:05, ~22:06–22:15, ~22:19–22:28). Plain `ffmpeg -reconnect 1 -c copy -f segment -segment_time 300` captures of the same URL kept recording; two run in parallel gave full coverage. Raw files carry scrambled timestamps and 10 audio tracks; re-time before analysis.
 - `ffmpeg -t` counts media time, so captures overran past their end time when the stream stalled; stop them with SIGINT/SIGTERM.
 
+## Airdate research (2026-12-04)
+- A web/local search found no Denver7 booking for Chris Hock on 2026-12-03 (~75% confidence it was not scheduled). His last found TV spots: FOX31 Great Day Colorado (July 2026) and CBS4 (March 2026).
+
 ## Open PRs / issues
-- None open at 2026-12-04 (`gh pr list`). #11 through #14 are merged (see Recent work).
+- None open at 2026-12-04 13:35 MT (`gh pr list`). #11 through #23 are merged (see Recent work).
+- Review gate (`subagent review`) was blocked by other sessions' lanes in `~/.cache`; #14 and #16–#22 were merged with the user's explicit override.
 
 ## How to run
 ```bash
@@ -45,10 +58,11 @@ cd hls-stream-recorder
 ./record.sh            # interactive stream + mode selection
 bash record.sh --help  # all flags
 ```
-No automated test suite is documented in the README (GitHub Actions on essremodel is billing-blocked, so none would run in CI anyway).
+Regression test: `/opt/homebrew/bin/bash tests/run-switch-test.sh` (~4 min, offline; see `docs/TESTING.md`). GitHub Actions on essremodel is billing-blocked, so tests run locally.
 
 ## Next steps (inferred)
 - Stream URLs rot (see #8); re-verify the channel catalog periodically.
 - Keyword monitor mode is marked experimental in the README; stabilizing it is a possible follow-up.
-- Make `record.sh` survive Uplynk asset switches: use a continuous `ffmpeg -f segment` capture instead of one ffmpeg per segment, or restart a segment when the file stops growing for 30 s.
-- Add a `scripts/find-in-captions.sh` helper (CC extraction + grep) so keyword search works without Whisper.
+- Monitor mode and `--legacy-segments` do not use `merge_pmt_versions=1` yet and can still stall at asset switches.
+- Decide whether to keep or trash `~/Movies/denver7-2026-12-03` (3.5 GB); needs the user's OK.
+- Unstarred ideas: clean MP4 re-timing, coverage report, notifications, contact sheets, shellcheck gate.

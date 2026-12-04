@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-04T00:21:00-07:00",
+  "updated": "2026-12-04T13:35:00-07:00",
   "goal": "Capture Chris Hock on Denver7 News at 10 p.m. (2026-12-03) and harden the recorder for future TV hits",
   "dashboard": "https://claude.ai/artifact/PCXPPXtfcZ1UjbsmtrE5de",
   "capture": {
@@ -22,6 +22,15 @@
     {"id": 9, "item": "HANDOFF.md, progress.json, dashboard in repo", "status": "merged #11", "branch": "docs/capture-dashboard"},
     {"id": 10, "item": "Draft (not send) text to Chris with stills", "status": "needs-approval"},
     {"id": 11, "item": "Post clip to ESS news page", "status": "needs-approval"},
-    {"id": 12, "item": "/refresh-client-context on a Chris Hock repo", "status": "needs-repo-choice"}
+    {"id": 12, "item": "/refresh-client-context on a Chris Hock repo", "status": "needs-repo-choice"},
+    {"id": 13, "item": "Continuous engine + stall watchdog", "status": "merged #20"},
+    {"id": 14, "item": "find-in-captions.sh", "status": "merged #19"},
+    {"id": 15, "item": "cast-to-tv.sh", "status": "merged #18"},
+    {"id": 16, "item": "Off-air recording guide", "status": "merged #17"},
+    {"id": 17, "item": "capture-tv-appearance skill + ess-skills mirror", "status": "merged #16, ess-skills#233"},
+    {"id": 18, "item": "Fake-HLS asset-switch regression test", "status": "merged #21"},
+    {"id": 19, "item": "No gap at asset switches (merge_pmt_versions)", "status": "merged #22"},
+    {"id": 20, "item": "Airdate research", "status": "done: no Dec 3 booking found (~75%)"},
+    {"id": 21, "item": "Trash or keep 3.5 GB recordings", "status": "needs-approval"}
   ]
 }
