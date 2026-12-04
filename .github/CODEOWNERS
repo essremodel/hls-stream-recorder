@@ -1,0 +1,5 @@
+# CODEOWNERS for hls-stream-recorder
+#
+# Default owners: GitHub requests review from these accounts for every change.
+# On Free private repos this is a review request, not a hard gate.
+* @essremodel @tyhallcsu
