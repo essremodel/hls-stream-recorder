@@ -211,6 +211,10 @@ End time: 4:00pm
 | `9am` | 9:00 AM |
 | `21:00` | 9:00 PM |
 
+## Scheduling
+
+Schedule one-off future captures with launchd: see [docs/SCHEDULING.md](./docs/SCHEDULING.md).
+
 ## Keyword Monitor Mode (Experimental)
 
 Keyword monitor mode records continuously into a rolling on-disk buffer, extracts captions per segment when possible, and keeps only the segments around a keyword hit. By default it keeps roughly 5 minutes before and 5 minutes after a match, using 150-second segments.
