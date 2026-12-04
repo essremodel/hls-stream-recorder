@@ -2,6 +2,13 @@
 
 Last updated: 2026-12-04 (PR log refresh; facts from `git log origin/main` and `gh pr list`)
 
+## 2026-12-04 reconcile refresh
+- `origin/main` is at 7e0840e (merge of #22, no gap at Uplynk asset switches; #21 adds the offline fake-HLS asset-switch regression test, #20 the continuous-capture/stall-watchdog rewrite of `record.sh`, #23 CODEOWNERS).
+- Open: PR #24 (`docs/handoff-round3`, records merged PRs #15-#23). No open issues. GitHub Actions is billing-blocked; run the local tests under `tests/` as the gate.
+- The Denver7 recorder stall described below is addressed by #20-#22; the capture-outcome notes stay as the record of 2026-12-03.
+- Some "no open PRs" lines below predate #24 and the merges above; this section is the current state.
+
+
 ## Purpose
 Bash script (`record.sh`) that records public HLS live streams at the best available bitrate: parses the master playlist, selects a variant, runs a quality test and records in timed segments, with optional closed-caption extraction and an experimental keyword-monitor mode (from README).
 
