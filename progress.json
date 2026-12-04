@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-04T00:05:00-07:00",
+  "updated": "2026-12-04T00:21:00-07:00",
   "goal": "Capture Chris Hock on Denver7 News at 10 p.m. (2026-12-03) and harden the recorder for future TV hits",
   "dashboard": "https://claude.ai/artifact/PCXPPXtfcZ1UjbsmtrE5de",
   "capture": {
@@ -13,7 +13,7 @@
   "tasks": [
     {"id": 1, "item": "Find and verify Denver7 live stream", "status": "done"},
     {"id": 2, "item": "Start primary and backup capture", "status": "done"},
-    {"id": 3, "item": "Denver channels + dead-URL sweep + keywords", "status": "review-gate", "branch": "feat/denver-channels"},
+    {"id": 3, "item": "Denver channels + dead-URL sweep + keywords", "status": "merged #14", "branch": "feat/denver-channels"},
     {"id": 4, "item": "--start/--end flags, probe timeout fix", "status": "merged #13", "branch": "feat/oneshot-flags"},
     {"id": 5, "item": "launchd one-shot scheduler", "status": "merged #12", "branch": "feat/launchd-scheduler"},
     {"id": 6, "item": "Clip Chris's segment to MP4 + PNG stills", "status": "n/a: not on air"},
