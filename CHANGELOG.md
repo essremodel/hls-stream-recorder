@@ -8,8 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Denver local channels under "Colorado Local": `denver7` (Denver7 / KMGH ABC 7, 1280x720), `denver7-wx` (Denver7 Weather), `denver7-brk` (Denver7 Breaking) and `kusa9` (9NEWS / KUSA, up to 1080p, found in the `9news.com/watch` page source). The Uplynk-hosted Denver7 feeds need a stream probe longer than the 5 s default (a separate PR raises it).
+- Denver local channels under "Colorado Local": `denver7` (Denver7 / KMGH ABC 7, 1280x720), `denver7-wx` (Denver7 Weather), `denver7-brk` (Denver7 Breaking) and `kusa9` (9NEWS / KUSA, up to 1080p, found in the `9news.com/watch` page source). The Uplynk-hosted Denver7 feeds need a stream probe longer than the old 5 s default (now 20 s; see Changed).
 - `Hock` and `Earth Saving` keywords in `keywords.txt`.
+- `--start TIME` / `--end TIME` flags for fully non-interactive one-shot captures. They imply mode 3, accept 24h (`22:00`) or 12h (`10:00pm`) times, treat an end earlier than the start as the next day, and roll a window that is already over today to tomorrow.
+- `--probe-timeout SEC` flag and `HLS_PROBE_TIMEOUT` env var to override the startup stream-probe timeout.
 - `fox31` channel entry for FOX 31 Denver (KDVR) via a third-party iptv-org rebroadcast, with a quoted `ua=` note supplying the browser User-Agent the endpoint requires, plus a README "Station Notes" section documenting the capture gotchas found during the 2026-07-29 aircheck (master-vs-variant handling, `-reconnect_at_eof` zero-byte failure, MPEG-TS acquisition, preflight checklist).
 - README guidance on the KDVR/KWGN duopoly: `kdvr.com` serves both stations, so a show's page URL does not identify its network. Records that Great Day Colorado airs on KWGN/CW2 (not FOX31), that no lawful public KWGN stream is available, and that neither accessible feed has a usable DVR window (~20 s rebroadcaster, ~120 s CW2+ player) — so a target airing must be recorded live on the correct channel. Preflight now requires confirming the on-screen *programming*, not just the station bug.
 - Built-in stream selection via `channels.conf`, including a category-grouped interactive picker and CLI shortcuts with `--stream`.
@@ -31,6 +33,9 @@ Probed with `ffprobe -rw_timeout 15000000 -show_streams`: `abc` (404), `bloom-eu
 
 ### Changed
 
+- Raised the default startup stream-probe timeout from 5 s to 20 s. Uplynk (`content.uplynk.com`) masters take ~8 s to probe, so `--url <uplynk>` failed with "Stream probe failed ... timeout" (seen 2026-12-03).
+- Interactive prompts now fall back to their defaults when stdin has no answer (e.g. `< /dev/null`) instead of looping or failing; prompts with no default exit with a clear error.
+- Recording windows are tracked relative to the run's start day, so a mode 3 window can cross midnight.
 - Startup now resolves the stream first, with an interactive picker by default and direct URL support still available via `--url` or a positional argument.
 - Added a 5-second stream probe before mode selection and a cached parallel stream-health report for the picker's `t` / `--test-streams` path.
 - `.gitignore` now preserves `streams.example.txt` while keeping `streams.txt` and recording artifacts out of the repo.

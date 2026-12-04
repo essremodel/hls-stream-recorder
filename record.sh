@@ -30,7 +30,9 @@ SELECTED_NOTES=""
 SELECTED_SOURCE=""
 SELECTED_PROBE_SUMMARY=""
 SELECTED_STREAM_USER_AGENT=""
-STREAM_PROBE_TIMEOUT_SEC=5
+STREAM_PROBE_TIMEOUT_SEC="${HLS_PROBE_TIMEOUT:-20}"  # Uplynk masters take ~8s to probe
+START_OVERRIDE=""
+END_OVERRIDE=""
 STREAM_TEST_TIMEOUT_SEC=8
 STREAM_TEST_TOTAL_TIMEOUT_SEC=20
 BASE_DEPS_READY=0
@@ -168,6 +170,32 @@ now_seconds_of_day() {
     minute=$(date +%M)
     second=$(date +%S)
     printf '%s\n' "$((10#$hour * 3600 + 10#$minute * 60 + 10#$second))"
+}
+
+# Midnight (epoch) of the day the script started. Recording windows are stored as
+# seconds since this point, so a window may run past 86400 into the next day.
+RUN_DAY_EPOCH=$(( $(date +%s) - $(now_seconds_of_day) ))
+
+now_seconds_since_run_day() {
+    printf '%s\n' "$(( $(date +%s) - RUN_DAY_EPOCH ))"
+}
+
+# prompt_input VAR PROMPT [DEFAULT]
+# Reads one line into VAR. If stdin is closed or not a terminal and has nothing
+# left to read (e.g. `< /dev/null` under cron/launchd), VAR gets DEFAULT and the
+# function returns 1 so callers without a sensible default can bail out.
+prompt_input() {
+    local __var="$1" __prompt="$2" __default="${3-}" __reply=""
+    # A final line without a trailing newline still counts as an answer.
+    if IFS= read -rp "$__prompt" __reply || [ -n "$__reply" ]; then
+        printf -v "$__var" '%s' "$__reply"
+        return 0
+    fi
+    printf -v "$__var" '%s' "$__default"
+    if [ ! -t 0 ]; then
+        echo "${__prompt}${__default}  (no input on stdin — using default)"
+    fi
+    return 1
 }
 
 make_temp_file() {
@@ -344,6 +372,14 @@ Options:
       --update-channels
                       Coming soon; for now edit channels.conf manually
       --mode N        Skip the mode prompt and use mode 1, 2, 3, or 4
+      --start TIME    Start a one-shot capture at TIME (implies --mode 3)
+      --end TIME      End the one-shot capture at TIME (required with --start)
+                      TIME is 24h (22:00) or 12h (10:00pm). An end earlier than
+                      the start runs past midnight; a window already over today
+                      is scheduled for tomorrow.
+      --probe-timeout SEC
+                      Seconds to wait for the startup stream probe
+                      (default: 20, or \$HLS_PROBE_TIMEOUT)
       --monitor       Enable keyword monitor mode (experimental)
       --keywords FILE Use FILE for monitor keywords (default: keywords.txt)
       --until TIME    Stop monitor mode at TIME (e.g. 23:00)
@@ -355,6 +391,11 @@ Options:
 Arguments:
   url                 HLS master playlist URL (same as --url)
 
+Unattended runs:
+  When stdin has no answer (e.g. < /dev/null under cron/launchd), prompts fall
+  back to their defaults: first stream, mode 1. Prompts with no default (mode 2
+  duration, mode 3 times, offline-stream retry) exit with an error instead.
+
 Examples:
   $(basename "$0")
   $(basename "$0") --stream cbs4
@@ -362,6 +403,7 @@ Examples:
   $(basename "$0") --test-streams
   $(basename "$0") https://your-stream.com/index.m3u8
   $(basename "$0") --url https://your-stream.com/index.m3u8 --output /tmp/capture
+  $(basename "$0") --stream cbs4 --start 9:55pm --end 11:00pm --quiet < /dev/null
   echo 1 | $(basename "$0") --quiet https://your-stream.com/index.m3u8
   $(basename "$0") --stream abc --monitor --keywords ./keywords.txt --until 23:00
 EOF
@@ -880,7 +922,11 @@ validate_selected_stream_or_prompt() {
         fi
         echo "    b) Back to stream list"
         echo "    u) Enter URL manually"
-        read -rp "  Select [r${alt_idx:+/a}/b/u]: " choice
+        if ! prompt_input choice "  Select [r${alt_idx:+/a}/b/u]: " ""; then
+            # Retrying forever without a human is pointless; fail the run instead.
+            echo -e "  ${R}✗ No interactive input available — giving up on offline stream${NC}"
+            exit 1
+        fi
         choice=$(printf '%s' "$choice" | tr '[:upper:]' '[:lower:]')
         case "$choice" in
             r|"")
@@ -909,7 +955,7 @@ prompt_manual_stream() {
 
     while true; do
         echo ""
-        read -rp "  Enter HLS master playlist URL: " manual_url
+        prompt_input manual_url "  Enter HLS master playlist URL: " ""
         manual_url=$(trim_ws "$manual_url")
         [ -n "$manual_url" ] || return 1
 
@@ -924,7 +970,7 @@ prompt_manual_stream() {
         echo ""
         echo -e "  ${R}✗ Manual URL probe failed${NC}"
         echo -e "  ${D}${SELECTED_PROBE_SUMMARY}${NC}"
-        read -rp "  Retry manual URL or go back? [r/b]: " choice
+        prompt_input choice "  Retry manual URL or go back? [r/b]: " "b"
         choice=$(printf '%s' "$choice" | tr '[:upper:]' '[:lower:]')
         case "$choice" in
             b)
@@ -945,7 +991,7 @@ interactive_stream_picker() {
         fi
         print_header
         print_stream_picker_menu
-        read -rp "  Select [1-${#CHANNEL_SHORTS[@]}, u, t]: " choice
+        prompt_input choice "  Select [1-${#CHANNEL_SHORTS[@]}, u, t]: " "1"
         choice=$(trim_ws "$choice")
         [ -n "$choice" ] || choice="1"
         choice=$(printf '%s' "$choice" | tr '[:upper:]' '[:lower:]')
@@ -959,7 +1005,7 @@ interactive_stream_picker() {
                 echo -e "  ${D}Testing all streams... (up to ${STREAM_TEST_TOTAL_TIMEOUT_SEC}s)${NC}"
                 run_stream_health_check
                 echo ""
-                read -rp "  Press Enter to return to stream selection... " _
+                prompt_input _ "  Press Enter to return to stream selection... " ""
                 ;;
             *)
                 if idx=$(channel_index_from_selector "$choice" 2>/dev/null); then
@@ -1886,6 +1932,30 @@ while [ "$#" -gt 0 ]; do
             [ -z "$MASTER_URL" ] || { echo -e "${R}✗ Only one URL may be provided${NC}"; exit 1; }
             MASTER_URL="${1#*=}"
             ;;
+        --start)
+            [ "$#" -ge 2 ] || { echo -e "${R}✗ Missing value for --start${NC}"; exit 1; }
+            START_OVERRIDE="$2"
+            shift
+            ;;
+        --start=*)
+            START_OVERRIDE="${1#*=}"
+            ;;
+        --end)
+            [ "$#" -ge 2 ] || { echo -e "${R}✗ Missing value for --end${NC}"; exit 1; }
+            END_OVERRIDE="$2"
+            shift
+            ;;
+        --end=*)
+            END_OVERRIDE="${1#*=}"
+            ;;
+        --probe-timeout)
+            [ "$#" -ge 2 ] || { echo -e "${R}✗ Missing value for --probe-timeout${NC}"; exit 1; }
+            STREAM_PROBE_TIMEOUT_SEC="$2"
+            shift
+            ;;
+        --probe-timeout=*)
+            STREAM_PROBE_TIMEOUT_SEC="${1#*=}"
+            ;;
         --output)
             [ "$#" -ge 2 ] || { echo -e "${R}✗ Missing value for --output${NC}"; exit 1; }
             OUTPUT_OVERRIDE="$2"
@@ -1931,6 +2001,23 @@ if [ "$MONITOR_FLAG" -eq 1 ]; then
     MODE_OVERRIDE=4
 fi
 [ "$MODE_OVERRIDE" = "4" ] && MONITOR_FLAG=1
+if ! [[ "$STREAM_PROBE_TIMEOUT_SEC" =~ ^[0-9]+$ ]] || [ "$STREAM_PROBE_TIMEOUT_SEC" -lt 1 ] || [ "$STREAM_PROBE_TIMEOUT_SEC" -gt 300 ]; then
+    echo -e "${R}✗ Probe timeout (--probe-timeout / HLS_PROBE_TIMEOUT) must be 1-300 seconds${NC}"
+    exit 1
+fi
+if [ -n "$START_OVERRIDE" ] || [ -n "$END_OVERRIDE" ]; then
+    { [ -n "$START_OVERRIDE" ] && [ -n "$END_OVERRIDE" ]; } || {
+        echo -e "${R}✗ --start and --end must be used together${NC}"; exit 1
+    }
+    parse_time "$START_OVERRIDE" >/dev/null || { echo -e "${R}✗ Invalid --start time: ${START_OVERRIDE} (use HH:MM or e.g. 10:00pm)${NC}"; exit 1; }
+    parse_time "$END_OVERRIDE" >/dev/null || { echo -e "${R}✗ Invalid --end time: ${END_OVERRIDE} (use HH:MM or e.g. 10:00pm)${NC}"; exit 1; }
+    [ "$(parse_time "$START_OVERRIDE")" != "$(parse_time "$END_OVERRIDE")" ] || { echo -e "${R}✗ --start and --end must differ${NC}"; exit 1; }
+    if [ -n "$MODE_OVERRIDE" ] && [ "$MODE_OVERRIDE" != "3" ]; then
+        echo -e "${R}✗ --start/--end conflict with --mode ${MODE_OVERRIDE}${NC}"
+        exit 1
+    fi
+    MODE_OVERRIDE=3
+fi
 
 if [ "$UPDATE_CHANNELS_FLAG" -eq 1 ]; then
     echo "Coming soon — for now, edit channels.conf manually"
@@ -2025,11 +2112,13 @@ if [ -n "$MODE_OVERRIDE" ]; then
     MODE_CHOICE="$MODE_OVERRIDE"
     if [ "$MODE_CHOICE" = "4" ]; then
         echo -e "  ${D}Mode selected via --monitor/--mode${NC}"
+    elif [ -n "$START_OVERRIDE" ]; then
+        echo -e "  ${D}Mode selected via --start/--end${NC}"
     else
         echo -e "  ${D}Mode selected via --mode ${MODE_CHOICE}${NC}"
     fi
 else
-    read -rp "  Select [1/2/3/4]: " MODE_CHOICE
+    prompt_input MODE_CHOICE "  Select [1/2/3/4]: " "1"
 fi
 echo ""
 
@@ -2043,7 +2132,9 @@ case "$MODE_CHOICE" in
         [ -z "$OUTPUT_OVERRIDE" ] && OUT_DIR="$DEFAULT_MONITOR_OUTPUT_DIR"
         ;;
     2)
-        read -rp "  How many minutes to record? " CUSTOM_MINS
+        if ! prompt_input CUSTOM_MINS "  How many minutes to record? " ""; then
+            echo -e "  ${R}✗ No duration on stdin — use --start/--end for unattended runs${NC}"; exit 1
+        fi
         if ! [[ "$CUSTOM_MINS" =~ ^[0-9]+$ ]]; then
             echo -e "  ${R}✗ Duration must be a whole number of minutes${NC}"; exit 1
         fi
@@ -2061,24 +2152,42 @@ case "$MODE_CHOICE" in
         WIN_LABELS+=("Now → +${CUSTOM_MINS}min")
         ;;
     3)
-        echo -e "  Enter times in 24h format (e.g. 14:30) or 12h (e.g. 2:30pm)"
-        echo ""
-        read -rp "  Start time: " RAW_START
-        read -rp "  End time:   " RAW_END
+        if [ -n "$START_OVERRIDE" ]; then
+            RAW_START="$START_OVERRIDE"
+            RAW_END="$END_OVERRIDE"
+        else
+            echo -e "  Enter times in 24h format (e.g. 14:30) or 12h (e.g. 2:30pm)"
+            echo -e "  ${D}An end time earlier than the start time means the next day${NC}"
+            echo ""
+            if ! prompt_input RAW_START "  Start time: " "" || ! prompt_input RAW_END "  End time:   " ""; then
+                echo -e "  ${R}✗ No times on stdin — pass --start HH:MM --end HH:MM for unattended runs${NC}"; exit 1
+            fi
+        fi
         if ! S=$(parse_time "$RAW_START"); then
             echo -e "  ${R}✗ Invalid start time${NC}"; exit 1
         fi
         if ! E=$(parse_time "$RAW_END"); then
             echo -e "  ${R}✗ Invalid end time${NC}"; exit 1
         fi
-        if [ "$E" -le "$S" ]; then
-            echo -e "  ${R}✗ End time must be after start time${NC}"; exit 1
+        if [ "$E" -eq "$S" ]; then
+            echo -e "  ${R}✗ End time must differ from start time${NC}"; exit 1
         fi
-        SH=$((S/3600)); SM=$(( (S%3600)/60 ))
-        EH=$((E/3600)); EM=$(( (E%3600)/60 ))
+        LABEL_SUFFIX=""
+        # End at or before start → the window runs past midnight into the next day.
+        if [ "$E" -lt "$S" ]; then
+            E=$((E + 86400))
+            LABEL_SUFFIX=" (+1 day)"
+        fi
+        # Window already over today → schedule it for tomorrow instead.
+        if [ "$E" -le "$(now_seconds_since_run_day)" ]; then
+            S=$((S + 86400)); E=$((E + 86400))
+            LABEL_SUFFIX=" (tomorrow)"
+        fi
+        SH=$(( (S%86400)/3600 )); SM=$(( (S%3600)/60 ))
+        EH=$(( (E%86400)/3600 )); EM=$(( (E%3600)/60 ))
         WIN_STARTS+=("$S")
         WIN_ENDS+=("$E")
-        WIN_LABELS+=("$(printf '%02d:%02d → %02d:%02d' "$SH" "$SM" "$EH" "$EM")")
+        WIN_LABELS+=("$(printf '%02d:%02d → %02d:%02d' "$SH" "$SM" "$EH" "$EM")${LABEL_SUFFIX}")
         ;;
     *)
         # Default: scheduled windows
@@ -2390,8 +2499,8 @@ record_window() {
     local NUM_SEGMENTS=$((TOTAL_SEC / SEGMENT_SEC))
     [ $((TOTAL_SEC % SEGMENT_SEC)) -gt 0 ] && NUM_SEGMENTS=$((NUM_SEGMENTS + 1))
 
-    local SH=$((WIN_START_SEC/3600)); local SM=$(( (WIN_START_SEC%3600)/60 ))
-    local EH=$((WIN_END_SEC/3600));   local EM=$(( (WIN_END_SEC%3600)/60 ))
+    local SH=$(( (WIN_START_SEC%86400)/3600 )); local SM=$(( (WIN_START_SEC%3600)/60 ))
+    local EH=$(( (WIN_END_SEC%86400)/3600 ));   local EM=$(( (WIN_END_SEC%3600)/60 ))
 
     echo -e "${C}${B}══════════════════════════════════════════════════════════${NC}"
     echo -e "${C}${B}  Window ${WIN_NUM}: ${WIN_LABEL}${NC}"
@@ -2401,7 +2510,7 @@ record_window() {
     # ── Wait for this window's start ──
     WAIT_LOGGED=0
     while true; do
-        NOW=$(now_seconds_of_day)
+        NOW=$(now_seconds_since_run_day)
         [ "$NOW" -ge "$WIN_START_SEC" ] && break
         W=$((WIN_START_SEC - NOW))
         if [ "$QUIET" -eq 0 ]; then
@@ -2425,7 +2534,7 @@ record_window() {
 
         # For the last segment, cap duration to not overshoot the window
         local REMAINING_SEC
-        NOW=$(now_seconds_of_day)
+        NOW=$(now_seconds_since_run_day)
         REMAINING_SEC=$((WIN_END_SEC - NOW))
         local THIS_SEG_SEC=$SEGMENT_SEC
         if [ "$REMAINING_SEC" -lt "$SEGMENT_SEC" ] && [ "$REMAINING_SEC" -gt 0 ]; then
