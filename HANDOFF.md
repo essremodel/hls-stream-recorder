@@ -1,16 +1,21 @@
 # HANDOFF — hls-stream-recorder
 
-Last updated: 2026-12-03
+Last updated: 2026-12-04 (PR log refresh; facts from `git log origin/main` and `gh pr list`)
 
 ## Purpose
 Bash script (`record.sh`) that records public HLS live streams at the best available bitrate: parses the master playlist, selects a variant, runs a quality test and records in timed segments, with optional closed-caption extraction and an experimental keyword-monitor mode (from README).
 
 ## Current state
-- Default branch `main`, last commit 2026-11-29. No open PRs, no open issues (checked 2026-12-03 via `gh`).
+- Default branch `main`, last merge #14 on 2026-12-04 (`492d5b4`). No open PRs at 2026-12-04 (`gh pr list`); open issues not re-checked.
 - Files: `record.sh`, `channels.sh` / `channels.conf` (channel catalog + picker), `debug_cc.sh`, `keywords.txt`, `streams.example.txt`, `CHANGELOG.md`, `CONTRIBUTING.md`, `assets/`.
 - Requires Bash 4+ (macOS system `/bin/bash` is too old; use Homebrew Bash) and FFmpeg.
 
 ## Recent work (merged)
+- 2026-12-04 — #14 Add Denver7 and 9NEWS channels, mark dead streams, add keywords (merged 07:02 UTC)
+- 2026-12-04 — #13 Non-interactive one-shot captures (`--start`/`--end`, `--probe-timeout`) (merged 06:48 UTC)
+- 2026-12-04 — #12 launchd scheduler for one-off TV captures (merged 06:48 UTC)
+- 2026-12-04 — #11 Denver7 capture handoff, `progress.json`, dashboard source (merged 06:48 UTC)
+- 2026-12-04 — #10 Refresh HANDOFF.md 2026-12-03 (merged 02:10 UTC)
 - 2026-11-29 — #4 Add FOX 31 Denver (KDVR) channel; document KDVR/KWGN duopoly
 - 2026-11-12 — #8 Replace dead cbs4 stream URL with live Airspace CDN feed
 - 2026-09-19 — #6 Preserve local branch: reconcile uncommitted work from recorder
@@ -31,8 +36,7 @@ Bash script (`record.sh`) that records public HLS live streams at the best avail
 - `ffmpeg -t` counts media time, so captures overran past their end time when the stream stalled; stop them with SIGINT/SIGTERM.
 
 ## Open PRs / issues
-- #11, #12, #13 merged 2026-12-03 23:48 MT.
-- #14 `feat/denver-channels` (Denver7 / 9NEWS channels, dead-URL sweep, Hock + Earth Saving keywords): main merged in, waiting on the review gate.
+- None open at 2026-12-04 (`gh pr list`). #11 through #14 are merged (see Recent work).
 
 ## How to run
 ```bash
