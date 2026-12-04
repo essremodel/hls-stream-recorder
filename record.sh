@@ -40,8 +40,14 @@ BASE_DEPS_READY=0
 SEGMENT_SEC=300  # 5 minutes
 TEST_SEC=15
 MAX_DURATION_MIN=1440
-SEGMENT_TIMEOUT_MULTIPLIER=2
-SLOW_SEGMENT_GRACE_SEC=15
+SEGMENT_TIMEOUT_MULTIPLIER=2   # --legacy-segments only
+SLOW_SEGMENT_GRACE_SEC=15      # --legacy-segments only
+SEGMENT_LENGTH_SET=0
+LEGACY_SEGMENTS=0
+STALL_SEC=30                   # restart ffmpeg when the newest file stops growing this long
+STALL_STARTUP_GRACE_SEC=20     # extra time for the first file to appear (Uplynk probes ~8 s)
+STOP_GRACE_SEC=10              # SIGINT → SIGTERM delay at the window end
+RESTART_DELAY_SEC=5            # pause before relaunching an ffmpeg that exited on its own
 MONITOR_SEGMENT_SEC=150
 MONITOR_BUFFER_MINUTES=5
 MONITOR_BUFFER_SEC=$((MONITOR_BUFFER_MINUTES * 60))
@@ -384,12 +390,26 @@ Options:
       --keywords FILE Use FILE for monitor keywords (default: keywords.txt)
       --until TIME    Stop monitor mode at TIME (e.g. 23:00)
       --segment-length SEC
-                      Use SEC-second segments for monitor mode (default: 150)
+                      Segment length in seconds, 30-3600 (default: 300 for
+                      recording, 150 for monitor mode)
+      --stall-timeout SEC
+                      Restart ffmpeg into a new file when the newest segment
+                      has not grown for SEC seconds (default: 30)
+      --legacy-segments
+                      Record with one ffmpeg per segment (pre-2026-12 behavior)
+                      instead of one continuous ffmpeg per window
       --url URL       Use URL as the HLS master playlist
       --output DIR    Write recordings to DIR
 
 Arguments:
   url                 HLS master playlist URL (same as --url)
+
+Capture engine:
+  Each recording window runs ONE ffmpeg with the segment muxer (-f segment,
+  -reconnect) writing timestamped .ts files, so the capture survives Uplynk
+  asset switches at program changes and ad breaks. A watchdog restarts ffmpeg
+  into a new file when output stops growing, and windows end by wall clock
+  (SIGINT, then SIGTERM after ${STOP_GRACE_SEC}s), not by media time.
 
 Unattended runs:
   When stdin has no answer (e.g. < /dev/null under cron/launchd), prompts fall
@@ -1022,6 +1042,14 @@ interactive_stream_picker() {
 
 format_seg_num() {
     printf '%06d' "$1"
+}
+
+format_seg_len() {
+    if [ $(( $1 % 60 )) -eq 0 ]; then
+        printf '%dmin' "$(( $1 / 60 ))"
+    else
+        printf '%ds' "$1"
+    fi
 }
 
 format_elapsed_compact() {
@@ -1917,10 +1945,23 @@ while [ "$#" -gt 0 ]; do
         --segment-length)
             [ "$#" -ge 2 ] || { echo -e "${R}✗ Missing value for --segment-length${NC}"; exit 1; }
             MONITOR_SEGMENT_SEC="$2"
+            SEGMENT_LENGTH_SET=1
             shift
             ;;
         --segment-length=*)
             MONITOR_SEGMENT_SEC="${1#*=}"
+            SEGMENT_LENGTH_SET=1
+            ;;
+        --stall-timeout)
+            [ "$#" -ge 2 ] || { echo -e "${R}✗ Missing value for --stall-timeout${NC}"; exit 1; }
+            STALL_SEC="$2"
+            shift
+            ;;
+        --stall-timeout=*)
+            STALL_SEC="${1#*=}"
+            ;;
+        --legacy-segments)
+            LEGACY_SEGMENTS=1
             ;;
         --url)
             [ "$#" -ge 2 ] || { echo -e "${R}✗ Missing value for --url${NC}"; exit 1; }
@@ -2005,6 +2046,10 @@ if ! [[ "$STREAM_PROBE_TIMEOUT_SEC" =~ ^[0-9]+$ ]] || [ "$STREAM_PROBE_TIMEOUT_S
     echo -e "${R}✗ Probe timeout (--probe-timeout / HLS_PROBE_TIMEOUT) must be 1-300 seconds${NC}"
     exit 1
 fi
+if ! [[ "$STALL_SEC" =~ ^[0-9]+$ ]] || [ "$STALL_SEC" -lt 5 ] || [ "$STALL_SEC" -gt 3600 ]; then
+    echo -e "${R}✗ --stall-timeout must be between 5 and 3600 seconds${NC}"
+    exit 1
+fi
 if [ -n "$START_OVERRIDE" ] || [ -n "$END_OVERRIDE" ]; then
     { [ -n "$START_OVERRIDE" ] && [ -n "$END_OVERRIDE" ]; } || {
         echo -e "${R}✗ --start and --end must be used together${NC}"; exit 1
@@ -2081,6 +2126,7 @@ if ! [[ "$MONITOR_SEGMENT_SEC" =~ ^[0-9]+$ ]] || [ "$MONITOR_SEGMENT_SEC" -lt 30
     echo -e "${R}✗ --segment-length must be between 30 and 3600 seconds${NC}"
     exit 1
 fi
+[ "$SEGMENT_LENGTH_SET" -eq 1 ] && SEGMENT_SEC="$MONITOR_SEGMENT_SEC"
 if [ -n "$MONITOR_UNTIL_RAW" ]; then
     if ! MONITOR_UNTIL_SEC=$(parse_time "$MONITOR_UNTIL_RAW"); then
         echo -e "${R}✗ Invalid --until time${NC}"
@@ -2205,6 +2251,13 @@ if [ "$MODE_CHOICE" != "4" ]; then
 fi
 echo -e "  ${B}Save to${NC}    ${OUT_DIR}/"
 echo -e "  ${B}Captions${NC}   .srt per segment (if available)"
+if [ "$MODE_CHOICE" != "4" ]; then
+    if [ "$LEGACY_SEGMENTS" -eq 1 ]; then
+        echo -e "  ${B}Engine${NC}     legacy — one ffmpeg per $(format_seg_len "$SEGMENT_SEC") segment"
+    else
+        echo -e "  ${B}Engine${NC}     continuous — $(format_seg_len "$SEGMENT_SEC") .ts segments, stall restart after ${STALL_SEC}s"
+    fi
+fi
 echo ""
 
 # ── Preflight ──
@@ -2487,27 +2540,21 @@ GRAND_TOTAL_SIZE=0
 GRAND_SEG_OK=0
 GRAND_SEG_FAIL=0
 GRAND_CC_FILES=0
+GRAND_RESTARTS=0
 GRAND_START=$(date +%s)
 
-record_window() {
+# Print the window banner and block until the window's start time.
+wait_for_window_start() {
     local WIN_NUM=$1
     local WIN_START_SEC=$2
-    local WIN_END_SEC=$3
-    local WIN_LABEL=$4
-
-    local TOTAL_SEC=$(( WIN_END_SEC - WIN_START_SEC ))
-    local NUM_SEGMENTS=$((TOTAL_SEC / SEGMENT_SEC))
-    [ $((TOTAL_SEC % SEGMENT_SEC)) -gt 0 ] && NUM_SEGMENTS=$((NUM_SEGMENTS + 1))
-
+    local WIN_LABEL=$3
     local SH=$(( (WIN_START_SEC%86400)/3600 )); local SM=$(( (WIN_START_SEC%3600)/60 ))
-    local EH=$(( (WIN_END_SEC%86400)/3600 ));   local EM=$(( (WIN_END_SEC%3600)/60 ))
 
     echo -e "${C}${B}══════════════════════════════════════════════════════════${NC}"
     echo -e "${C}${B}  Window ${WIN_NUM}: ${WIN_LABEL}${NC}"
     echo -e "${C}${B}══════════════════════════════════════════════════════════${NC}"
     echo ""
 
-    # ── Wait for this window's start ──
     WAIT_LOGGED=0
     while true; do
         NOW=$(now_seconds_since_run_day)
@@ -2523,8 +2570,23 @@ record_window() {
         sleep 1
     done
     [ "$QUIET" -eq 0 ] && echo ""
+}
 
-    echo -e "${BG_G} RECORD ${NC}  ${B}${NUM_SEGMENTS} × $(( SEGMENT_SEC/60 ))min segments  [1080p]${NC}"
+# Legacy engine (--legacy-segments): one ffmpeg per segment, stopped by -t
+# media time, with a 2x-duration timeout. Stalls at Uplynk asset switches.
+record_window_legacy() {
+    local WIN_NUM=$1
+    local WIN_START_SEC=$2
+    local WIN_END_SEC=$3
+    local WIN_LABEL=$4
+
+    local TOTAL_SEC=$(( WIN_END_SEC - WIN_START_SEC ))
+    local NUM_SEGMENTS=$((TOTAL_SEC / SEGMENT_SEC))
+    [ $((TOTAL_SEC % SEGMENT_SEC)) -gt 0 ] && NUM_SEGMENTS=$((NUM_SEGMENTS + 1))
+
+    wait_for_window_start "$WIN_NUM" "$WIN_START_SEC" "$WIN_LABEL"
+
+    echo -e "${BG_G} RECORD ${NC}  ${B}${NUM_SEGMENTS} × $(format_seg_len "$SEGMENT_SEC") segments  [1080p]${NC}"
     echo ""
 
     local TOTAL_SIZE=0; local SEG_OK=0; local SEG_FAIL=0; local CC_FILES=0
@@ -2678,11 +2740,285 @@ record_window() {
     echo ""
 }
 
+# ── Continuous engine ─────────────────────────────────────
+# One ffmpeg per window with the segment muxer and -reconnect, so Uplynk asset
+# switches (program changes, ad breaks) do not end the capture. A watchdog
+# restarts ffmpeg into a new file set when output stops growing, and the
+# window ends by wall clock rather than ffmpeg -t media time.
+
+# stop_ffmpeg PID SIG:GRACE... — send each signal in turn, waiting up to GRACE
+# seconds for the process to exit before escalating.
+stop_ffmpeg() {
+    local pid="$1"; shift
+    local step sig grace waited
+    for step in "$@"; do
+        sig="${step%%:*}"; grace="${step#*:}"
+        kill -"$sig" "$pid" 2>/dev/null || break
+        waited=0
+        while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$grace" ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+        kill -0 "$pid" 2>/dev/null || break
+    done
+    wait "$pid" 2>/dev/null
+    forget_pid "$pid"
+}
+
+# Clear the live progress line before printing an event line.
+cont_clear_line() {
+    [ "$QUIET" -eq 0 ] && printf '\r\033[K'
+    return 0
+}
+
+# Append a timestamped line to capture.log in the output directory.
+cont_log() {
+    printf '[%s] %s\n' "$(timestamp_now)" "$1" >> "${OUT_DIR}/capture.log"
+}
+
+declare -a CONT_CC_PIDS=()
+declare -a CONT_CC_SRTS=()
+
+# Report caption jobs that have finished; with "all", wait for every job.
+cont_reap_captions() {
+    local wait_all="${1:-}"
+    local i pid srt cb
+    local -a keep_pids=() keep_srts=()
+    for i in "${!CONT_CC_PIDS[@]}"; do
+        pid="${CONT_CC_PIDS[$i]}"; srt="${CONT_CC_SRTS[$i]}"
+        if [ "$wait_all" != "all" ] && kill -0 "$pid" 2>/dev/null; then
+            keep_pids+=("$pid"); keep_srts+=("$srt")
+            continue
+        fi
+        wait "$pid" 2>/dev/null
+        forget_pid "$pid"
+        cont_clear_line
+        cb=$(file_size_bytes "$srt" 2>/dev/null || echo 0)
+        if [ "$cb" -gt 10 ]; then
+            CONT_CC_FILES=$((CONT_CC_FILES + 1))
+            echo -e "    ${G}✓${NC} Captions  $(basename "$srt")  $(human_size "$cb")"
+        else
+            rm -f "$srt"
+            echo -e "    ${D}─ No captions in $(basename "${srt%.srt}.ts")${NC}"
+        fi
+    done
+    CONT_CC_PIDS=("${keep_pids[@]}")
+    CONT_CC_SRTS=("${keep_srts[@]}")
+}
+
+# A segment file is complete: report it and start caption extraction (EIA-608
+# via lavfi subcc) in the background.
+cont_finish_segment() {
+    local file="$1"
+    local sb res dur base
+    cont_clear_line
+    sb=$(file_size_bytes "$file" 2>/dev/null || echo 0)
+    base=$(basename "$file")
+    if [ "$sb" -le 1024 ]; then
+        CONT_SEG_FAIL=$((CONT_SEG_FAIL + 1))
+        echo -e "    ${R}✗${NC} ${base}  empty ($(human_size "$sb"))"
+        cont_log "segment empty: ${base} (${sb} bytes)"
+        return 0
+    fi
+    CONT_SEG_OK=$((CONT_SEG_OK + 1))
+    CONT_TOTAL_SIZE=$((CONT_TOTAL_SIZE + sb))
+    # MPEG-TS lists the stream once per program, so keep the first line.
+    res=$(ffprobe -v quiet -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$file" 2>/dev/null | head -1)
+    dur=$(ffprobe -v quiet -show_entries format=duration -of csv=p=0 "$file" 2>/dev/null)
+    dur="${dur%%.*}"
+    echo -e "    ${G}✓${NC} ${base}  $(human_size "$sb")  ${D}[${res:-?}] ${dur:-?}s${NC}"
+    cont_log "segment done: ${base} ${sb} bytes ${dur:-?}s"
+
+    # movie= needs a filter-safe path, so run from the segment's directory.
+    ( cd "$(dirname "$file")" && exec ffmpeg -nostdin -y -loglevel error \
+        -f lavfi -i "movie=${base}[out+subcc]" -map 0:s -f srt "${base%.ts}.srt" ) >/dev/null 2>&1 &
+    CONT_CC_PIDS+=("$!")
+    CONT_CC_SRTS+=("${file%.ts}.srt")
+    track_pid "$!"
+}
+
+record_window_continuous() {
+    local WIN_NUM=$1
+    local WIN_START_SEC=$2
+    local WIN_END_SEC=$3
+    local WIN_LABEL=$4
+
+    local TOTAL_SEC=$(( WIN_END_SEC - WIN_START_SEC ))
+    local NUM_SEGMENTS=$((TOTAL_SEC / SEGMENT_SEC))
+    [ $((TOTAL_SEC % SEGMENT_SEC)) -gt 0 ] && NUM_SEGMENTS=$((NUM_SEGMENTS + 1))
+
+    wait_for_window_start "$WIN_NUM" "$WIN_START_SEC" "$WIN_LABEL"
+
+    echo -e "${BG_G} RECORD ${NC}  ${B}continuous, ~${NUM_SEGMENTS} × $(format_seg_len "$SEGMENT_SEC") .ts segments  [1080p]${NC}"
+    echo ""
+    cont_log "window ${WIN_NUM} start: ${WIN_LABEL} (segment ${SEGMENT_SEC}s, stall ${STALL_SEC}s)"
+
+    CONT_TOTAL_SIZE=0; CONT_SEG_OK=0; CONT_SEG_FAIL=0; CONT_CC_FILES=0
+    local RESTARTS=0 PART=0 WIN_SEG=0
+    local PREFIX FFLOG FF_PID REASON LAUNCH_TS NOW_TS NOW_CLOCK
+    local CUR_FILE NEWEST SIZE LAST_SIZE LAST_GROWTH SEG_SEEN_TS
+    local E PCT GPCT BAR GBAR SZ LASTERR SI=0 f
+    local -a FILES
+
+    while true; do
+        NOW_CLOCK=$(now_seconds_since_run_day)
+        [ "$NOW_CLOCK" -lt "$WIN_END_SEC" ] || break
+
+        PART=$((PART + 1))
+        # Each ffmpeg launch gets its own prefix, so a restart never reuses a name.
+        PREFIX="w${WIN_NUM}p$(printf '%02d' "$PART")_"
+        FFLOG=$(make_temp_file ffcont)
+        track_temp_file "$FFLOG"
+
+        ffmpeg -nostdin -hide_banner -loglevel error -user_agent "$HTTP_USER_AGENT" \
+            -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 10 \
+            -i "$BEST_URL" -map '0:v:0?' -map '0:a?' -c copy \
+            -f segment -segment_format mpegts -segment_time "$SEGMENT_SEC" \
+            -reset_timestamps 1 -strftime 1 \
+            "${OUT_DIR}/${PREFIX}%Y%m%d-%H%M%S.ts" 2>"$FFLOG" &
+        FF_PID=$!
+        track_pid "$FF_PID"
+        cont_log "ffmpeg started: pid ${FF_PID}, files ${PREFIX}*.ts"
+        [ "$PART" -gt 1 ] && echo -e "  ${Y}↻ ffmpeg restarted (#$((PART - 1))) → ${PREFIX}*.ts${NC}"
+
+        LAUNCH_TS=$(date +%s)
+        CUR_FILE=""; LAST_SIZE=-1; LAST_GROWTH=$LAUNCH_TS; SEG_SEEN_TS=$LAUNCH_TS
+        REASON=""
+
+        while true; do
+            NOW_TS=$(date +%s)
+            NOW_CLOCK=$(now_seconds_since_run_day)
+            if [ "$NOW_CLOCK" -ge "$WIN_END_SEC" ]; then
+                REASON="end"
+                break
+            fi
+            if ! kill -0 "$FF_PID" 2>/dev/null; then
+                REASON="exited"
+                break
+            fi
+
+            # strftime names sort chronologically within one prefix.
+            FILES=()
+            for f in "${OUT_DIR}/${PREFIX}"*.ts; do
+                [ -e "$f" ] && FILES+=("$f")
+            done
+            NEWEST=""
+            [ "${#FILES[@]}" -gt 0 ] && NEWEST="${FILES[$((${#FILES[@]} - 1))]}"
+
+            if [ -n "$NEWEST" ] && [ "$NEWEST" != "$CUR_FILE" ]; then
+                # ffmpeg moved on, so the previous file is complete.
+                [ -n "$CUR_FILE" ] && cont_finish_segment "$CUR_FILE"
+                CUR_FILE="$NEWEST"
+                WIN_SEG=$((WIN_SEG + 1))
+                GLOBAL_SEG_NUM=$((GLOBAL_SEG_NUM + 1))
+                SEG_SEEN_TS=$NOW_TS
+                LAST_SIZE=-1; LAST_GROWTH=$NOW_TS
+                cont_clear_line
+                echo -e "  ${BG_C} SEG ${WIN_SEG}/~${NUM_SEGMENTS} ${NC}  $(date +%H:%M:%S)  →  $(basename "$CUR_FILE")"
+            fi
+
+            if [ -n "$CUR_FILE" ]; then
+                SIZE=$(file_size_bytes "$CUR_FILE" 2>/dev/null || echo 0)
+                if [ "$SIZE" != "$LAST_SIZE" ]; then
+                    LAST_SIZE=$SIZE
+                    LAST_GROWTH=$NOW_TS
+                elif [ $((NOW_TS - LAST_GROWTH)) -ge "$STALL_SEC" ]; then
+                    REASON="stalled"
+                    break
+                fi
+            elif [ $((NOW_TS - LAUNCH_TS)) -ge $((STALL_SEC + STALL_STARTUP_GRACE_SEC)) ]; then
+                REASON="no-output"
+                break
+            fi
+
+            cont_reap_captions
+
+            if [ "$QUIET" -eq 0 ]; then
+                E=$((NOW_TS - SEG_SEEN_TS))
+                PCT=$((E * 100 / SEGMENT_SEC)); [ "$PCT" -gt 100 ] && PCT=100
+                GPCT=$(( (NOW_CLOCK - WIN_START_SEC) * 100 / TOTAL_SEC ))
+                [ "$GPCT" -gt 100 ] && GPCT=100; [ "$GPCT" -lt 0 ] && GPCT=0
+                if [ -n "$CUR_FILE" ] && [ "$LAST_SIZE" -ge 0 ]; then
+                    SZ=$(human_size "$LAST_SIZE")
+                else
+                    SZ="..."
+                fi
+                BAR=$(draw_bar "$PCT" 25)
+                GBAR=$(draw_bar "$GPCT" 20)
+                printf "\r  ${G}${SPIN[$SI]}${NC} seg [${G}${BAR}${NC}] %3d%%  ${C}%d:%02d${NC}  ${B}%s${NC}  │  win [${Y}${GBAR}${NC}] %3d%%  " \
+                    "$PCT" "$((E/60))" "$((E%60))" "$SZ" "$GPCT"
+                SI=$(( (SI+1) % 10 ))
+            fi
+            sleep 1
+        done
+
+        case "$REASON" in
+            end)
+                cont_clear_line
+                echo -e "  ${D}Window end $(date +%H:%M:%S) — stopping ffmpeg (SIGINT, SIGTERM after ${STOP_GRACE_SEC}s)${NC}"
+                stop_ffmpeg "$FF_PID" "INT:${STOP_GRACE_SEC}" "TERM:5" "KILL:0"
+                ;;
+            stalled|no-output)
+                # TERM/KILL rather than INT: a hung (or SIGSTOPped) ffmpeg will
+                # not act on INT, and every second here is lost footage.
+                stop_ffmpeg "$FF_PID" "TERM:5" "KILL:0"
+                ;;
+            exited)
+                wait "$FF_PID" 2>/dev/null
+                forget_pid "$FF_PID"
+                ;;
+        esac
+        # Pick up a file ffmpeg created in its last second.
+        for f in "${OUT_DIR}/${PREFIX}"*.ts; do
+            [ -e "$f" ] || continue
+            if [[ "$f" > "$CUR_FILE" ]]; then
+                [ -n "$CUR_FILE" ] && cont_finish_segment "$CUR_FILE"
+                CUR_FILE="$f"
+                WIN_SEG=$((WIN_SEG + 1))
+                GLOBAL_SEG_NUM=$((GLOBAL_SEG_NUM + 1))
+            fi
+        done
+        [ -n "$CUR_FILE" ] && cont_finish_segment "$CUR_FILE"
+        LASTERR=$(grep -v '^[[:space:]]*$' "$FFLOG" 2>/dev/null | tail -1)
+        rm -f "$FFLOG"
+        forget_temp_file "$FFLOG"
+
+        [ "$REASON" = "end" ] && break
+
+        RESTARTS=$((RESTARTS + 1))
+        cont_clear_line
+        case "$REASON" in
+            stalled)   echo -e "  ${Y}⚠ No new data for ${STALL_SEC}s in $(basename "$CUR_FILE") — restarting ffmpeg into a new file${NC}" ;;
+            no-output) echo -e "  ${Y}⚠ ffmpeg wrote no file within $((STALL_SEC + STALL_STARTUP_GRACE_SEC))s — restarting${NC}" ;;
+            exited)    echo -e "  ${Y}⚠ ffmpeg exited before the window end${LASTERR:+: ${LASTERR}} — restarting in ${RESTART_DELAY_SEC}s${NC}" ;;
+        esac
+        cont_log "ffmpeg ${REASON} (pid ${FF_PID}${LASTERR:+, ${LASTERR}}); restart #${RESTARTS}"
+        [ "$REASON" = "exited" ] && sleep "$RESTART_DELAY_SEC"
+    done
+
+    cont_reap_captions all
+    cont_log "window ${WIN_NUM} end: ${CONT_SEG_OK} segments, ${RESTARTS} restarts"
+
+    GRAND_TOTAL_SIZE=$((GRAND_TOTAL_SIZE + CONT_TOTAL_SIZE))
+    GRAND_SEG_OK=$((GRAND_SEG_OK + CONT_SEG_OK))
+    GRAND_SEG_FAIL=$((GRAND_SEG_FAIL + CONT_SEG_FAIL))
+    GRAND_CC_FILES=$((GRAND_CC_FILES + CONT_CC_FILES))
+    GRAND_RESTARTS=$((GRAND_RESTARTS + RESTARTS))
+
+    echo ""
+    echo -e "  ${G}✓ Window ${WIN_NUM} complete${NC} — ${CONT_SEG_OK} segments, $(human_size "$CONT_TOTAL_SIZE"), ${RESTARTS} ffmpeg restarts"
+    echo ""
+}
+
 # ══════════════════════════════════════════════════════════
 # RECORD ALL WINDOWS
 # ══════════════════════════════════════════════════════════
 for (( w=0; w<NUM_WINDOWS; w++ )); do
-    record_window $((w+1)) "${WIN_STARTS[$w]}" "${WIN_ENDS[$w]}" "${WIN_LABELS[$w]}"
+    if [ "$LEGACY_SEGMENTS" -eq 1 ]; then
+        record_window_legacy $((w+1)) "${WIN_STARTS[$w]}" "${WIN_ENDS[$w]}" "${WIN_LABELS[$w]}"
+    else
+        record_window_continuous $((w+1)) "${WIN_STARTS[$w]}" "${WIN_ENDS[$w]}" "${WIN_LABELS[$w]}"
+    fi
 done
 
 # ══════════════════════════════════════════════════════════
@@ -2699,6 +3035,7 @@ echo -e "  ${B}Windows${NC}     ${NUM_WINDOWS}"
 echo -e "  ${B}Segments${NC}    ${G}${GRAND_SEG_OK} ok${NC}  ${R}${GRAND_SEG_FAIL} failed${NC}  /  ${GLOBAL_SEG_NUM} total"
 echo -e "  ${B}Total size${NC}  $(human_size "$GRAND_TOTAL_SIZE")"
 echo -e "  ${B}Captions${NC}    ${GRAND_CC_FILES} .srt files"
+[ "$LEGACY_SEGMENTS" -eq 0 ] && echo -e "  ${B}Restarts${NC}    ${GRAND_RESTARTS} (stall watchdog / ffmpeg exits)"
 echo -e "  ${B}Duration${NC}    $(( ELAPSED_TOTAL/60 ))m $(( ELAPSED_TOTAL%60 ))s"
 echo -e "  ${B}Location${NC}    ${OUT_DIR}/"
 echo ""
