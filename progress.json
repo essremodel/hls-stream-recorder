@@ -6,9 +6,9 @@
     "stream": "https://content.uplynk.com/channel/4608c2dc86a14e3db517ef7e5042a915.m3u8",
     "primary_output": "~/Movies/denver7-2026-12-03/",
     "backup_output": "~/Movies/denver7-2026-12-03/backup-raw/",
-    "window": "21:55-22:40 MT",
+    "window": "requested 21:45-22:30 MT; backup 21:43-22:42, primary 21:55-22:40",
     "segment_seconds": 300,
-    "status": "armed"
+    "status": "recording"
   },
   "tasks": [
     {"id": 1, "item": "Find and verify Denver7 live stream", "status": "done"},

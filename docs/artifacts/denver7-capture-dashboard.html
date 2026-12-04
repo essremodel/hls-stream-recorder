@@ -37,8 +37,8 @@ small{color:var(--mut)}
 @media(max-width:600px){.board{grid-template-columns:minmax(0,6.5rem) minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
 <div class="top"><section class="band">
-<h1>Recorder armed for Denver7 News at 10</h1>
-<p class="lede" id="status">Capturing Chris Hock's appearance on KMGH (ABC 7), Thursday 3 December 2026. Updated 21:45 MT.</p>
+<h1>Recording Denver7 now, 21:43 to 22:42</h1>
+<p class="lede" id="status">Capturing Chris Hock's appearance on KMGH (ABC 7), Thursday 3 December 2026. Requested window 21:45 to 22:30. Backup running since 21:43; primary joins at 21:55. Updated 21:45 MT.</p>
 <div class="bar" aria-label="Recording timeline 21:50 to 22:45"><i style="left:9%;width:82%"></i><i class="air" style="left:18%;width:55%"></i></div>
 <div class="ticks"><span>21:50</span><span>22:00 on air</span><span>22:30</span><span>22:45</span></div>
 <div class="board" id="board"></div>
@@ -53,9 +53,10 @@ small{color:var(--mut)}
 <script>{
 const board=[
  ["21:40","Primary armed","record.sh quality test passed, 1280x720 h264, 304 KB/s","live"],
- ["21:54","Backup starts","Raw ffmpeg copy of the same feed, 5-minute files",""],
+ ["21:43","Backup recording","Raw ffmpeg copy of the same feed, 5-minute files; covers the 21:45 start","live"],
  ["21:55","Primary starts","record.sh mode 3, 5-minute segments with captions",""],
  ["22:00","On air","Denver7 News at 10 p.m.","live"],
+ ["22:30","Requested end","Both captures run past this for margin",""],
  ["22:40","Capture ends","Then find Chris's segment by captions or by eye",""]];
 const tasks=[
  ["★","Find and verify Denver7 live stream","done","main","—"],
