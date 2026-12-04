@@ -37,8 +37,8 @@ small{color:var(--mut)}
 @media(max-width:600px){.board{grid-template-columns:minmax(0,6.5rem) minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
 <div class="top"><section class="band">
-<h1>Recording Denver7 now, 21:43 to 22:42</h1>
-<p class="lede" id="status">Capturing Chris Hock's appearance on KMGH (ABC 7), Thursday 3 December 2026. Requested window 21:45 to 22:30. Backup running since 21:43; primary joins at 21:55. Updated 21:45 MT.</p>
+<h1>Chris Hock did not appear on Denver7 on 3 December</h1>
+<p class="lede" id="status">Capturing Chris Hock's appearance on KMGH (ABC 7), Thursday 3 December 2026. Requested window 21:45 to 22:30. Recorded 21:43 to 23:02 (3.5 GB, 5-minute parts). Captions, Whisper large-v3 and frame sheets searched for Hock, Earth Saving and ESS: only false hits (Keith Hawkins, Hockeytown). Breaks showed a Denver7+ slate, so web viewers never saw ads. Recorder now records through Uplynk asset switches with no gap (#22). Updated 4 Dec 13:35 MT.</p>
 <div class="bar" aria-label="Recording timeline 21:50 to 22:45"><i style="left:9%;width:82%"></i><i class="air" style="left:18%;width:55%"></i></div>
 <div class="ticks"><span>21:50</span><span>22:00 on air</span><span>22:30</span><span>22:45</span></div>
 <div class="board" id="board"></div>
@@ -56,23 +56,36 @@ const board=[
  ["21:43","Backup recording","Raw ffmpeg copy of the same feed, 5-minute files; covers the 21:45 start","live"],
  ["21:55","Primary starts","record.sh mode 3, 5-minute segments with captions",""],
  ["22:00","On air","Denver7 News at 10 p.m.","live"],
+ ["22:01","Rescue capture","Fresh ffmpeg in rescue/, 5-minute files, verified on the 10 p.m. news","live"],
  ["22:30","Requested end","Both captures run past this for margin",""],
  ["22:40","Capture ends","Then find Chris's segment by captions or by eye",""]];
 const tasks=[
  ["★","Find and verify Denver7 live stream","done","main","—"],
  ["★","Start primary and backup capture","done","main","—"],
- ["★","Add Denver7, 9News, KWGN to channels.conf; prune dead URLs","run","worker: hls-denver-channels","pending"],
- ["★","--start/--end flags and longer probe timeout","run","worker: hls-oneshot-flags","pending"],
- ["★","launchd one-shot scheduler for future TV hits","run","worker: hls-launchd-scheduler","pending"],
- ["★","Clip Chris's segment to MP4 plus PNG stills","wait","main, after 22:40","—"],
+ ["★","Add Denver7, 9News, KWGN to channels.conf; prune dead URLs","done","worker: hls-denver-channels","#14 merged"],
+ ["★","--start/--end flags and longer probe timeout","done","worker: hls-oneshot-flags","#13 merged"],
+ ["★","launchd one-shot scheduler for future TV hits","done","worker: hls-launchd-scheduler","#12 merged"],
+ ["★","Cast live stream to 70-inch Samsung","done","main","—"],
+ ["★","Recording watchdog every 60 s","done","worker: rec-watchdog","—"],
+ ["★","Clip Chris's segment to MP4 plus PNG stills","wait","n/a: not on air","—"],
  ["★","Captioned vertical cut for social","wait","worker, after clip","—"],
  ["★","Upload clip to large-media storage","wait","worker, after clip","—"],
- ["★","HANDOFF.md, progress.json, this dashboard in repo","run","main","pending"],
- ["★","Keywords: Hock, Earth Saving","run","worker: hls-denver-channels","pending"],
+ ["★","HANDOFF.md, progress.json, this dashboard in repo","done","main","#11, #15, #24"],
+ ["★","Keywords: Hock, Earth Saving","done","worker: hls-denver-channels","#14 merged"],
  ["","Draft (not send) text to Chris with stills","wait","main, needs your OK","—"],
  ["","Post clip to ESS news page","wait","needs your OK","—"],
- ["","/refresh-client-context on a Chris Hock repo","wait","needs repo choice","—"]];
-const facts=[["Stream","content.uplynk.com/channel/4608c2dc…m3u8 (Denver7 live, data-m3u8 on denver7.com/live)"],["Primary output","~/Movies/denver7-2026-12-03/"],["Backup output","~/Movies/denver7-2026-12-03/backup-raw/"],["Fix applied","Probe timeout raised 5 s → 30 s in a temporary copy; PR in progress"],["Mac","Plugged in, lid open; caffeinate holds it awake"]];
+ ["","/refresh-client-context on a Chris Hock repo","wait","needs repo choice","—"],
+ ["★","Round 2: continuous capture, watchdog, wall-clock stop in record.sh","done","worker: hls2-continuous","#20 merged"],
+ ["★","Round 2: find-in-captions.sh search tool","done","worker: hls2-find-in-captions","#19 merged"],
+ ["★","Round 2: cast-to-tv.sh for the living-room TV","done","worker: hls2-cast-to-tv","#18 merged"],
+ ["★","Round 2: offline stream-switch regression test (default record.sh still leaves a 36 s gap)","done","worker: hls2-fake-hls3","#21 merged (gate override)"],
+ ["★","Round 3: close the 36 s switch gap (now 0.0 s, merge_pmt_versions)","done","worker: hls2-switchgap","#22 merged (gate override)"],
+ ["★","Round 2: capture-tv-appearance skill, mirrored to ess-skills","done","worker: hls2-capture-skill","#16, ess-skills#233 merged"],
+ ["★","Round 2: off-air antenna / HDHomeRun guide","done","worker: hls2-off-air","#17 merged"],
+ ["★","Round 2: find when Chris actually airs (no Dec 3 booking found)","done","worker: hls2-chris-airdate","—"],
+ ["★","Delete or archive 3.5 GB of recordings","wait","needs your OK","—"],
+ ["","Review 2 old branches (docs/handoff-2026-12-03, feat/kdvr-aircheck-support)","wait","not started","—"]];
+const facts=[["Stream","content.uplynk.com/channel/4608c2dc…m3u8 (Denver7 live, data-m3u8 on denver7.com/live)"],["Primary output","~/Movies/denver7-2026-12-03/"],["Backup output","~/Movies/denver7-2026-12-03/backup-raw/"],["Fixes merged","Probe timeout 20 s (#13); continuous engine (#20); no gap at asset switches (#22)"],["Mac","Plugged in, lid open; caffeinate holds it awake"]];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lbl={done:"Done",run:"Running",wait:"Waiting"};
 document.getElementById('board').innerHTML=board.map(([t,a,b,c])=>`<div class="t ${c}">${esc(t)}</div><div class="d ${c}"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');
