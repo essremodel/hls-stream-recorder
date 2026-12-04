@@ -442,7 +442,7 @@ If a specific airing matters, **the recorder must already be running on the righ
 
 | Station | Entry | Notes |
 | --- | --- | --- |
-| Denver7 (KMGH ABC 7) | `denver7`, `denver7-wx`, `denver7-brk` | Uplynk feeds from `denver7.com/live`. Uplynk takes ~8 s to probe (default timeout is now 20 s). At program and ad-break switches Uplynk changes assets and record.sh segments can stall until the 2x timeout; on 2026-12-03 a plain ffmpeg -f segment capture of the same URL survived them. |
+| Denver7 (KMGH ABC 7) | `denver7`, `denver7-wx`, `denver7-brk` | Uplynk feeds from `denver7.com/live`. Uplynk takes ~8 s to probe (default timeout is now 20 s). At program and ad-break switches Uplynk changes assets; the default continuous engine records through them with no gap (see [Uplynk / asset switches](#uplynk--asset-switches)). Only `--legacy-segments` still stalls there. |
 | 9NEWS (KUSA) | `kusa9` | TEGNA CDN master found in the `9news.com/watch` page source; up to 1080p. |
 | KWGN / FOX31 (KDVR) | `fox31` only | KWGN: no public stream found (checked 2026-12-03); see above. FOX31 (`kdvr.com/live/fox31/`) returns 403 to non-browser clients and the existing third-party rebroadcast failed its 2026-12-03 probe (connect timeout), so `fox31` is commented out in `channels.conf` as `# DEAD 2026-12-03`. |
 
